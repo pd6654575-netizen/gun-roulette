@@ -2,22 +2,36 @@
 
 Game duel probabilitas silinder revolver bergaya **tabletop arcade** yang dibangun dengan **Next.js (App Router)**, **TypeScript**, dan **Tailwind CSS v4**.
 
-## Fitur Utama
+## Menu Utama & Mode Permainan
 
-- **2 Mode Permainan**
-  - **Vs Dealer Bot** dengan 3 tingkat kesulitan: `Rookie`, `Sharp`, dan `High Roller`
-  - **2-Player Lokal (Pass & Play)** dalam 1 layar lengkap dengan modal rahasia untuk item *Loupe*
-- **Silinder SVG Interaktif**: Animasi putar 6 ruang, indikator tembak, efek kilat *LIVE* / *BLANK*, *screen shake*, dan *floating callout*.
-- **6 Item Taktis** (2 item acak tiap ronde, maks. 4 slot):
-  - **Loupe** — Intip diam-diam isi slot berikutnya
-  - **Re-Spin** — Acak ulang seluruh peluru yang tersisa
-  - **Eject** — Buang slot berikutnya tanpa ditembakkan
-  - **Overcharge** — Tembakan *LIVE* berikutnya memberi `2 DMG`
-  - **Patch** — Pulihkan `+1 HP`
-  - **Jammer** — Lawan melewatkan 1 giliran
-- **Efek Suara Web Audio**: Disintesis langsung di browser tanpa file audio eksternal (dilengkapi tombol Mute).
-- **Counter & Hint Peluang**: Lacak peluru tersisa, riwayat slot terpakai, dan toggle `% LIVE`.
-- **Pintasan Keyboard**: `A` (Tembak Lawan), `S` (Uji Diri), `M` (Mute/Unmute), `R` (Rematch saat selesai).
+1. **Play a Game**
+   - **Vs Dealer** — Duel solo melawan AI (`Rookie`, `Sharp`, `High Roller`) dengan pilihan **3–6 HP**
+   - **2–4 Player Lokal** — Pass & Play dalam 1 layar dengan nama pemain kustom dan **3–6 HP**
+   - **Multiplayer Online** — Room berbasis kode 5 karakter (`/api/rooms`) untuk **2–4 pemain** dengan server authoritative (intel rahasia tidak bocor ke pemain lain)
+
+> **Catatan Multiplayer Online:** Store room saat ini berjalan *in-memory* pada proses server Next.js, sehingga langsung siap dipakai lintas tab/browser pada satu server Node.js. Untuk deployment serverless multi-instance, hubungkan ke Redis atau database eksternal.
+
+## Daftar Alat (8 Item)
+
+Tiap ronde baru, semua pemain aktif menerima **2 alat acak** (maks. 6 slot):
+
+| Alat | Efek |
+| --- | --- |
+| **Pisau** | Memberikan `2× damage` pada tembakan LIVE berikutnya di giliran ini |
+| **Kaca Pembesar** | Melihat diam-diam isi peluru saat ini |
+| **Minum Soda** | Mengeluarkan peluru saat ini tanpa ditembakkan |
+| **Sarung Tangan** | Mengambil 1 item milik pemain lain |
+| **Obat** | Menyembuhkan `+1 HP` |
+| **Tuas** | Skip giliran pemain selanjutnya *(muncul saat 3–6 pemain)* |
+| **Jam Saku** | Mengacak ulang isi peluru yang masih tersisa |
+| **Walkie Talkie** | Mengetahui 1 isi peluru secara acak beserta urutan slotnya |
+
+## Pintasan Keyboard
+
+- `A` — Tembak target lawan
+- `S` — Uji diri sendiri (`BLANK` → +1 giliran)
+- `M` — Mute / Unmute efek suara Web Audio
+- `R` — Rematch saat pertandingan selesai
 
 ## Menjalankan Secara Lokal
 
@@ -36,11 +50,3 @@ npm run build      # Build produksi
 npm run start      # Jalankan hasil build
 npm run typecheck  # Validasi TypeScript
 ```
-
-## Tech Stack
-
-- [Next.js 16](https://nextjs.org/) (App Router)
-- React 19 & TypeScript
-- Tailwind CSS v4
-- Lucide React
-- Web Audio API

@@ -1,30 +1,13 @@
 "use client";
 
-import {
-  ArrowUpFromLine,
-  Ban,
-  Heart,
-  RefreshCw,
-  Search,
-  X,
-  Zap,
-} from "lucide-react";
-import { ITEM_DEFS } from "@/lib/engine";
-import type { ItemId } from "@/lib/types";
+import { X } from "lucide-react";
+import { ALL_ITEM_IDS, ITEM_DEFS } from "@/lib/engine";
+import { ITEM_ICON } from "./ItemRack";
 
 interface RulesModalProps {
   open: boolean;
   onClose: () => void;
 }
-
-const ICONS: Record<ItemId, React.ComponentType<{ className?: string }>> = {
-  loupe: Search,
-  spin: RefreshCw,
-  eject: ArrowUpFromLine,
-  overcharge: Zap,
-  medkit: Heart,
-  jam: Ban,
-};
 
 export function RulesModal({ open, onClose }: RulesModalProps) {
   if (!open) return null;
@@ -38,7 +21,7 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
         role="dialog"
         aria-modal="true"
         aria-label="Cara Bermain"
-        className="brass-card relative w-full max-w-lg rounded-2xl p-6 text-stone-200"
+        className="brass-card relative max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl p-6 text-stone-200"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -54,10 +37,10 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
           Cara Bermain
         </h2>
         <p className="mt-1 text-xs text-stone-400">
-          Duel probabilitas meja bergaya arcade — tanpa keberuntungan buta, gunakan intuisi dan item.
+          Duel probabilitas meja bergaya arcade untuk 2–4 pemain lokal, online, atau melawan AI Dealer.
         </p>
 
-        <ul className="mt-4 space-y-2 text-sm text-stone-300">
+        <ul className="mt-4 space-y-1.5 text-sm text-stone-300">
           <li>
             • Di awal tiap ronde, silinder diisi campuran peluru{" "}
             <span className="font-semibold text-red-300">LIVE</span> dan{" "}
@@ -65,25 +48,28 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
           </li>
           <li>
             • <strong className="text-stone-100">Tembak Lawan:</strong> jika{" "}
-            <span className="text-red-300">LIVE</span>, lawan kehilangan 1 HP (2 HP jika Overcharge). Giliran berpindah.
+            <span className="text-red-300">LIVE</span>, target kehilangan 1 HP (2 HP jika Pisau aktif).
           </li>
           <li>
-            • <strong className="text-stone-100">Uji Diri Sendiri:</strong> jika{" "}
+            • <strong className="text-stone-100">Uji Diri:</strong> jika{" "}
             <span className="text-sky-300">BLANK</span>, kamu{" "}
             <span className="text-amber-200">dapat giliran tambahan</span>! Jika LIVE, kamu kehilangan HP.
           </li>
           <li>
-            • Tiap ronde baru, kedua pemain mendapat 2 item acak (maks. 4 slot).
+            • Pemain terakhir yang masih memiliki HP memenangkan duel.
+          </li>
+          <li>
+            • Tiap ronde baru, semua pemain aktif mendapat 2 alat acak (maks. 6 slot).
           </li>
         </ul>
 
         <h3 className="mt-5 font-mono text-xs uppercase tracking-[0.18em] text-amber-300/80">
-          Item Taktis
+          Daftar Alat (8 Item)
         </h3>
         <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {(Object.keys(ITEM_DEFS) as ItemId[]).map((id) => {
+          {ALL_ITEM_IDS.map((id) => {
             const def = ITEM_DEFS[id];
-            const Icon = ICONS[id];
+            const Icon = ITEM_ICON[id];
             return (
               <div
                 key={id}
@@ -91,10 +77,17 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
               >
                 <Icon className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
                 <div>
-                  <div className="text-xs font-semibold text-stone-100">
-                    {def.name}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-semibold text-stone-100">
+                      {def.name}
+                    </span>
+                    {def.minPlayers && (
+                      <span className="rounded bg-orange-500/20 px-1.5 py-0.5 font-mono text-[9px] text-orange-300">
+                        {def.minPlayers}–{def.maxPlayers ?? 6} Pemain
+                      </span>
+                    )}
                   </div>
-                  <div className="text-[11px] leading-snug text-stone-400">
+                  <div className="mt-0.5 text-[11px] leading-snug text-stone-400">
                     {def.description}
                   </div>
                 </div>
@@ -104,7 +97,7 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
         </div>
 
         <p className="mt-4 text-center font-mono text-[10px] uppercase tracking-widest text-stone-500">
-          Pintasan: A = Lawan · S = Diri · M = Suara · R = Ulang
+          Pintasan: A = Tembak Target · S = Uji Diri · M = Suara · R = Ulang
         </p>
       </div>
     </div>

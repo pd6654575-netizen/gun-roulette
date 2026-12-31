@@ -5,58 +5,86 @@ import type {
   ItemId,
   PlayerState,
   Shell,
+  WalkieIntel,
 } from "./types";
 
 export const CYLINDER_SIZE = 6;
-export const MAX_ITEMS = 4;
+export const MAX_ITEMS = 6;
+export const MIN_HP = 3;
+export const MAX_HP = 6;
 
 export const ITEM_DEFS: Record<ItemId, ItemDef> = {
-  loupe: {
-    id: "loupe",
-    name: "Loupe",
-    shortLabel: "Intip",
-    description: "Lihat diam-diam isi slot berikutnya (LIVE atau BLANK).",
-  },
-  spin: {
-    id: "spin",
-    name: "Re-Spin",
-    shortLabel: "Acak",
-    description: "Putar ulang & acak semua peluru yang masih tersisa.",
-  },
-  eject: {
-    id: "eject",
-    name: "Eject",
-    shortLabel: "Buang",
-    description: "Keluarkan peluru di slot berikutnya tanpa ditembakkan.",
-  },
-  overcharge: {
-    id: "overcharge",
-    name: "Overcharge",
+  knife: {
+    id: "knife",
+    name: "Pisau",
     shortLabel: "2× DMG",
-    description: "Tembakan LIVE berikutnya pada giliran ini memberi 2 DMG.",
+    description: "Memberikan 2× damage pada tembakan LIVE berikutnya di giliran ini.",
   },
-  medkit: {
-    id: "medkit",
-    name: "Patch",
+  magnifier: {
+    id: "magnifier",
+    name: "Kaca Pembesar",
+    shortLabel: "Lihat",
+    description: "Melihat diam-diam isi peluru pada slot saat ini.",
+  },
+  soda: {
+    id: "soda",
+    name: "Minum Soda",
+    shortLabel: "Buang",
+    description: "Mengeluarkan peluru saat ini tanpa ditembakkan.",
+  },
+  gloves: {
+    id: "gloves",
+    name: "Sarung Tangan",
+    shortLabel: "Ambil",
+    description: "Mengambil 1 item milik pemain lain yang masih aktif.",
+  },
+  medicine: {
+    id: "medicine",
+    name: "Obat",
     shortLabel: "+1 HP",
-    description: "Pulihkan 1 HP (tidak bisa melebihi HP maksimum).",
+    description: "Menyembuhkan 1 HP (tidak melebihi HP maksimum).",
   },
-  jam: {
-    id: "jam",
-    name: "Jammer",
+  lever: {
+    id: "lever",
+    name: "Tuas",
     shortLabel: "Skip",
-    description: "Buat lawan melewatkan 1 giliran berikutnya.",
+    description: "Melewati giliran pemain selanjutnya (tersedia saat 3–6 pemain).",
+    minPlayers: 3,
+    maxPlayers: 6,
+  },
+  pocket_watch: {
+    id: "pocket_watch",
+    name: "Jam Saku",
+    shortLabel: "Acak",
+    description: "Mengacak ulang isi peluru yang masih tersisa di silinder.",
+  },
+  walkie_talkie: {
+    id: "walkie_talkie",
+    name: "Walkie Talkie",
+    shortLabel: "Sinyal",
+    description: "Mengetahui 1 isi peluru secara acak beserta urutan slotnya.",
   },
 };
 
-const ITEM_POOL: ItemId[] = [
-  "loupe",
-  "spin",
-  "eject",
-  "overcharge",
-  "medkit",
-  "jam",
+export const ALL_ITEM_IDS: ItemId[] = [
+  "knife",
+  "magnifier",
+  "soda",
+  "gloves",
+  "medicine",
+  "lever",
+  "pocket_watch",
+  "walkie_talkie",
 ];
+
+export function getAvailableItemPool(playerCount: number): ItemId[] {
+  return ALL_ITEM_IDS.filter((id) => {
+    const def = ITEM_DEFS[id];
+    if (def.minPlayers !== undefined && playerCount < def.minPlayers) return false;
+    if (def.maxPlayers !== undefined && playerCount > def.maxPlayers) return false;
+    return true;
+  });
+}
 
 export function shuffle<T>(arr: T[]): T[] {
   const copy = [...arr];
@@ -67,7 +95,10 @@ export function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
-export function generateRoundCylinder(round: number): {
+export function generateRoundCylinder(
+  round: number,
+  playerCount = 2
+): {
   chambers: ChamberState[];
   totalShells: number;
   liveCount: number;
@@ -76,21 +107,33 @@ export function generateRoundCylinder(round: number): {
   let liveCount = 1;
   let blankCount = 2;
 
-  if (round === 1) {
+  if (round === 1 && playerCount <= 2) {
     liveCount = 1;
+    blankCount = 2;
+  } else if (round === 1 && playerCount >= 3) {
+    liveCount = 2;
     blankCount = 2;
   } else if (round === 2) {
     liveCount = 2;
     blankCount = 2;
   } else {
-    const presets: Array<[number, number]> = [
-      [2, 2],
-      [2, 3],
-      [3, 2],
-      [3, 3],
-      [2, 4],
-      [4, 2],
-    ];
+    const presets: Array<[number, number]> =
+      playerCount >= 3
+        ? [
+            [2, 2],
+            [2, 3],
+            [3, 2],
+            [3, 3],
+            [4, 2],
+          ]
+        : [
+            [2, 2],
+            [2, 3],
+            [3, 2],
+            [3, 3],
+            [2, 4],
+            [4, 2],
+          ];
     const pick = presets[Math.floor(Math.random() * presets.length)];
     [liveCount, blankCount] = pick;
   }
@@ -113,11 +156,28 @@ export function generateRoundCylinder(round: number): {
   };
 }
 
-export function dealItems(existing: ItemId[], count = 2): ItemId[] {
+export function makeUnorderedPreviewChambers(
+  liveCount: number,
+  blankCount: number
+): ChamberState[] {
+  const arr: ChamberState[] = [
+    ...Array<Shell>(liveCount).fill("live"),
+    ...Array<Shell>(blankCount).fill("blank"),
+  ];
+  while (arr.length < CYLINDER_SIZE) arr.push("empty");
+  return arr;
+}
+
+export function dealItems(
+  existing: ItemId[],
+  playerCount: number,
+  count = 2
+): ItemId[] {
+  const pool = getAvailableItemPool(playerCount);
   const next = [...existing];
   for (let i = 0; i < count; i++) {
     if (next.length >= MAX_ITEMS) break;
-    const item = ITEM_POOL[Math.floor(Math.random() * ITEM_POOL.length)];
+    const item = pool[Math.floor(Math.random() * pool.length)];
     next.push(item);
   }
   return next;
@@ -156,8 +216,31 @@ export function respinRemaining(
   return result;
 }
 
+export function pickRandomRemainingShell(
+  chambers: ChamberState[],
+  currentIndex: number,
+  totalShells: number
+): WalkieIntel | null {
+  const indices: number[] = [];
+  for (let i = currentIndex; i < totalShells; i++) {
+    const c = chambers[i];
+    if (c === "live" || c === "blank") {
+      indices.push(i);
+    }
+  }
+  if (indices.length === 0) return null;
+  const chamberIndex = indices[Math.floor(Math.random() * indices.length)];
+  const shell = chambers[chamberIndex];
+  if (shell !== "live" && shell !== "blank") return null;
+  return {
+    chamberIndex,
+    relativeSlot: chamberIndex - currentIndex + 1,
+    shell,
+  };
+}
+
 export function createInitialPlayer(
-  id: 0 | 1,
+  id: number,
   name: string,
   isBot: boolean,
   maxHp: number
@@ -170,19 +253,71 @@ export function createInitialPlayer(
     maxHp,
     items: [],
     skipped: false,
+    eliminated: false,
     stats: {
       shotsFired: 0,
       liveHitsDealt: 0,
       blanksSurvived: 0,
       damageDealt: 0,
       itemsUsed: 0,
+      itemsStolen: 0,
     },
   };
 }
 
+export function getAlivePlayerIds(players: PlayerState[]): number[] {
+  return players.filter((p) => p.hp > 0 && !p.eliminated).map((p) => p.id);
+}
+
+export function getNextAlivePlayerId(
+  players: PlayerState[],
+  fromId: number
+): number {
+  const n = players.length;
+  for (let step = 1; step <= n; step++) {
+    const candidateIdx = (fromId + step) % n;
+    const candidate = players[candidateIdx];
+    if (candidate && candidate.hp > 0 && !candidate.eliminated) {
+      return candidate.id;
+    }
+  }
+  return fromId;
+}
+
+export function getStealablePlayers(
+  players: PlayerState[],
+  actorId: number
+): PlayerState[] {
+  return players.filter(
+    (p) => p.id !== actorId && p.hp > 0 && !p.eliminated && p.items.length > 0
+  );
+}
+
+export function isItemDisabledForPlayer(params: {
+  item: ItemId;
+  actor: PlayerState;
+  players: PlayerState[];
+  overcharge: boolean;
+  remainingTotal: number;
+}): boolean {
+  const { item, actor, players, overcharge, remainingTotal } = params;
+  if (item === "medicine") return actor.hp >= actor.maxHp;
+  if (item === "knife") return overcharge;
+  if (item === "pocket_watch") return remainingTotal < 2;
+  if (item === "walkie_talkie") return remainingTotal < 1;
+  if (item === "gloves") return getStealablePlayers(players, actor.id).length === 0;
+  if (item === "lever") {
+    if (players.length < 3) return true;
+    const nextId = getNextAlivePlayerId(players, actor.id);
+    const nextPlayer = players.find((p) => p.id === nextId);
+    return !nextPlayer || nextPlayer.id === actor.id || nextPlayer.skipped;
+  }
+  return false;
+}
+
 export type BotDecision =
-  | { type: "item"; item: ItemId }
-  | { type: "shoot"; target: "self" | "rival" };
+  | { type: "item"; item: ItemId; targetPlayerId?: number; itemIndex?: number }
+  | { type: "shoot"; target: "self" | "rival"; targetPlayerId?: number };
 
 export function decideBotAction(params: {
   difficulty: Difficulty;
@@ -204,114 +339,149 @@ export function decideBotAction(params: {
   } = params;
   const total = liveRemaining + blankRemaining;
   const liveChance = total > 0 ? liveRemaining / total : 0;
-
   const has = (item: ItemId) => bot.items.includes(item);
 
   // Heal when hurt
-  if (has("medkit") && bot.hp < bot.maxHp) {
+  if (has("medicine") && bot.hp < bot.maxHp) {
     if (difficulty === "rookie" && bot.hp <= 2 && Math.random() < 0.7) {
-      return { type: "item", item: "medkit" };
+      return { type: "item", item: "medicine" };
     }
-    if (difficulty !== "rookie" && (bot.hp <= bot.maxHp - 1 || bot.hp <= 2)) {
-      if (bot.hp <= 2 || Math.random() < 0.6) {
-        return { type: "item", item: "medkit" };
-      }
+    if (difficulty !== "rookie" && (bot.hp <= 2 || Math.random() < 0.6)) {
+      return { type: "item", item: "medicine" };
     }
   }
 
   // Known shell plays
   if (knownNext === "live") {
     if (
-      has("overcharge") &&
+      has("knife") &&
       !overchargeActive &&
       rival.hp >= 2 &&
       difficulty !== "rookie"
     ) {
-      return { type: "item", item: "overcharge" };
+      return { type: "item", item: "knife" };
     }
-    if (has("overcharge") && !overchargeActive && Math.random() < 0.75) {
-      return { type: "item", item: "overcharge" };
+    if (has("knife") && !overchargeActive && Math.random() < 0.75) {
+      return { type: "item", item: "knife" };
     }
-    if (
-      has("jam") &&
-      !rival.skipped &&
-      rival.hp > (overchargeActive ? 2 : 1) &&
-      difficulty === "high_roller"
-    ) {
-      return { type: "item", item: "jam" };
-    }
-    return { type: "shoot", target: "rival" };
+    return { type: "shoot", target: "rival", targetPlayerId: rival.id };
   }
 
   if (knownNext === "blank") {
-    return { type: "shoot", target: "self" };
+    return { type: "shoot", target: "self", targetPlayerId: bot.id };
   }
 
   // Certainty checks when unknown
   if (liveChance === 1) {
-    if (has("overcharge") && !overchargeActive && rival.hp >= 2) {
-      return { type: "item", item: "overcharge" };
+    if (has("knife") && !overchargeActive && rival.hp >= 2) {
+      return { type: "item", item: "knife" };
     }
-    return { type: "shoot", target: "rival" };
+    return { type: "shoot", target: "rival", targetPlayerId: rival.id };
   }
   if (liveChance === 0) {
-    return { type: "shoot", target: "self" };
+    return { type: "shoot", target: "self", targetPlayerId: bot.id };
   }
 
-  // Gather info first on Sharp / High Roller
-  if (has("loupe") && total > 1) {
+  // Steal high-value item with Sarung Tangan
+  if (has("gloves") && rival.items.length > 0 && difficulty !== "rookie") {
+    const priority: ItemId[] = [
+      "magnifier",
+      "knife",
+      "medicine",
+      "soda",
+      "walkie_talkie",
+      "pocket_watch",
+      "gloves",
+      "lever",
+    ];
+    let bestIdx = -1;
+    let bestRank = 999;
+    rival.items.forEach((it, idx) => {
+      const rank = priority.indexOf(it);
+      if (rank !== -1 && rank < bestRank) {
+        bestRank = rank;
+        bestIdx = idx;
+      }
+    });
+    if (bestIdx !== -1 && (difficulty === "high_roller" || Math.random() < 0.65)) {
+      return {
+        type: "item",
+        item: "gloves",
+        targetPlayerId: rival.id,
+        itemIndex: bestIdx,
+      };
+    }
+  }
+
+  // Gather info first with Kaca Pembesar
+  if (has("magnifier") && total > 1) {
     const chanceToUse =
-      difficulty === "high_roller" ? 0.95 : difficulty === "sharp" ? 0.8 : 0.4;
+      difficulty === "high_roller" ? 0.95 : difficulty === "sharp" ? 0.8 : 0.45;
     if (Math.random() < chanceToUse) {
-      return { type: "item", item: "loupe" };
+      return { type: "item", item: "magnifier" };
     }
   }
 
-  // Use Jammer to control turn
-  if (has("jam") && !rival.skipped && liveChance >= 0.4 && difficulty !== "rookie") {
-    if (Math.random() < (difficulty === "high_roller" ? 0.75 : 0.5)) {
-      return { type: "item", item: "jam" };
+  // Walkie Talkie intel
+  if (has("walkie_talkie") && total > 1) {
+    const chanceToUse =
+      difficulty === "high_roller" ? 0.8 : difficulty === "sharp" ? 0.65 : 0.35;
+    if (Math.random() < chanceToUse) {
+      return { type: "item", item: "walkie_talkie" };
     }
   }
 
-  // Use Eject to skip risky ambiguous shells when no Overcharge
-  if (has("eject") && total >= 2 && difficulty !== "rookie") {
+  // Soda to eject risky ambiguous shell
+  if (has("soda") && total >= 2 && difficulty !== "rookie") {
     if (
       (liveChance >= 0.5 && liveChance < 0.8 && !overchargeActive && bot.hp <= 2) ||
-      (difficulty === "high_roller" && liveChance === 0.5 && Math.random() < 0.45)
+      (difficulty === "high_roller" && liveChance === 0.5 && Math.random() < 0.4)
     ) {
-      return { type: "item", item: "eject" };
+      return { type: "item", item: "soda" };
     }
   }
 
-  // Aggressive Overcharge on high odds
+  // Aggressive Knife on high odds
   if (
-    has("overcharge") &&
+    has("knife") &&
     !overchargeActive &&
     rival.hp >= 2 &&
     liveChance >= (difficulty === "high_roller" ? 0.65 : 0.72)
   ) {
-    return { type: "item", item: "overcharge" };
+    return { type: "item", item: "knife" };
   }
 
-  // Re-Spin if cornered with high odds or bad state
-  if (has("spin") && total >= 2 && liveChance >= 0.6 && difficulty === "rookie") {
+  // Pocket Watch shuffle
+  if (has("pocket_watch") && total >= 2 && liveChance >= 0.6 && difficulty === "rookie") {
     if (Math.random() < 0.35) {
-      return { type: "item", item: "spin" };
+      return { type: "item", item: "pocket_watch" };
     }
   }
 
   // Choose target
   if (difficulty === "rookie") {
     const shootRival = liveChance >= 0.5 ? Math.random() < 0.8 : Math.random() < 0.35;
-    return { type: "shoot", target: shootRival ? "rival" : "self" };
+    return {
+      type: "shoot",
+      target: shootRival ? "rival" : "self",
+      targetPlayerId: shootRival ? rival.id : bot.id,
+    };
   }
 
   if (difficulty === "sharp") {
-    return { type: "shoot", target: liveChance >= 0.5 ? "rival" : "self" };
+    const shootRival = liveChance >= 0.5;
+    return {
+      type: "shoot",
+      target: shootRival ? "rival" : "self",
+      targetPlayerId: shootRival ? rival.id : bot.id,
+    };
   }
 
-  // High Roller
   const threshold = overchargeActive ? 0.34 : bot.hp <= 1 ? 0.35 : 0.48;
-  return { type: "shoot", target: liveChance >= threshold ? "rival" : "self" };
+  const shootRival = liveChance >= threshold;
+  return {
+    type: "shoot",
+    target: shootRival ? "rival" : "self",
+    targetPlayerId: shootRival ? rival.id : bot.id,
+  };
 }

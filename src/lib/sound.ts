@@ -95,22 +95,22 @@ class SoundEngine {
   }
 
   public blank() {
-    // Crisp metallic hammer click + subtle air puff
     this.playTone(1450, 420, 0.045, "square", 0.09, 0);
     this.playNoise(0.09, 2400, 0.06, 0.01);
   }
 
   public live(overcharged = false) {
-    // Punchy arcade cannon bang
     const boomScale = overcharged ? 1.25 : 1;
     this.playNoise(overcharged ? 0.52 : 0.38, overcharged ? 3200 : 2500, 0.36 * boomScale, 0);
     this.playTone(170, 34, overcharged ? 0.36 : 0.25, "sawtooth", 0.22 * boomScale, 0);
     this.playTone(90, 28, overcharged ? 0.48 : 0.32, "sine", 0.28 * boomScale, 0.01);
   }
 
-  public eject() {
-    this.playTone(1200, 600, 0.05, "triangle", 0.09, 0);
-    this.playTone(1950, 1450, 0.08, "sine", 0.055, 0.08);
+  public soda() {
+    // Fizzy pop + metallic shell clink
+    this.playNoise(0.14, 4200, 0.14, 0);
+    this.playTone(1200, 620, 0.05, "triangle", 0.08, 0.06);
+    this.playTone(1950, 1450, 0.08, "sine", 0.06, 0.14);
   }
 
   public peek() {
@@ -118,19 +118,32 @@ class SoundEngine {
     this.playTone(880, 880, 0.18, "sine", 0.09, 0.08);
   }
 
+  public walkie() {
+    // Short radio chirp
+    this.playTone(1180, 1520, 0.06, "square", 0.06, 0);
+    this.playNoise(0.08, 3600, 0.05, 0.06);
+    this.playTone(1480, 1180, 0.05, "square", 0.05, 0.14);
+  }
+
+  public steal() {
+    this.playTone(460, 740, 0.08, "triangle", 0.1, 0);
+    this.playTone(740, 1020, 0.1, "sine", 0.09, 0.07);
+  }
+
   public heal() {
     this.playTone(523.25, 659.25, 0.12, "triangle", 0.1, 0);
     this.playTone(659.25, 783.99, 0.16, "triangle", 0.1, 0.09);
   }
 
-  public overcharge() {
-    this.playTone(220, 520, 0.18, "sawtooth", 0.09, 0);
-    this.playTone(330, 660, 0.22, "triangle", 0.07, 0.05);
+  public knife() {
+    // Metallic blade ring
+    this.playTone(1800, 2600, 0.09, "sawtooth", 0.06, 0);
+    this.playTone(2200, 980, 0.16, "triangle", 0.08, 0.04);
   }
 
-  public jam() {
-    this.playTone(340, 180, 0.08, "square", 0.09, 0);
-    this.playTone(280, 130, 0.11, "square", 0.08, 0.09);
+  public lever() {
+    this.playTone(300, 120, 0.09, "square", 0.1, 0);
+    this.playTone(180, 90, 0.12, "square", 0.09, 0.1);
   }
 
   public win() {

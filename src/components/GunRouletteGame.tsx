@@ -3,15 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bot,
+  Check,
+  Copy,
   Crosshair,
   HelpCircle,
   Home,
+  Radio,
   RotateCcw,
   Shield,
-  Swords,
   Trophy,
   User,
-  Users,
   Volume2,
   VolumeX,
   Zap,
@@ -21,36 +22,43 @@ import {
   dealItems,
   decideBotAction,
   generateRoundCylinder,
+  getAlivePlayerIds,
+  getNextAlivePlayerId,
   getRemainingCounts,
+  getStealablePlayers,
+  isItemDisabledForPlayer,
+  ITEM_DEFS,
+  makeUnorderedPreviewChambers,
+  pickRandomRemainingShell,
   respinRemaining,
 } from "@/lib/engine";
 import { sound } from "@/lib/sound";
 import type {
+  CalloutState,
   ChamberState,
   Difficulty,
   GameMode,
   GamePhase,
   ItemId,
   LogEntry,
+  OnlineRoomSnapshot,
   PlayerState,
   Shell,
   ShotVisual,
+  WalkieIntel,
 } from "@/lib/types";
 import { ItemRack } from "./ItemRack";
+import { MainMenu } from "./MainMenu";
 import { RevolverCylinder } from "./RevolverCylinder";
 import { RulesModal } from "./RulesModal";
 import { ShellTray } from "./ShellTray";
+import { StealItemModal } from "./StealItemModal";
 
-const DIFFICULTY_META: Record<
-  Difficulty,
-  { label: string; desc: string }
-> = {
-  rookie: { label: "Rookie", desc: "Santai & suka spekulasi" },
-  sharp: { label: "Sharp", desc: "Hitung peluang & item" },
-  high_roller: { label: "High Roller", desc: "Agresif & kalkulatif" },
-};
-
-const HP_OPTIONS = [3, 4, 5] as const;
+interface OnlineSession {
+  code: string;
+  playerId: number;
+  token: string;
+}
 
 function HpPips({
   hp,
@@ -62,18 +70,21 @@ function HpPips({
   isCurrent: boolean;
 }) {
   return (
-    <div className="flex items-center gap-1.5" aria-label={`HP ${hp} dari ${maxHp}`}>
+    <div
+      className="flex flex-wrap items-center gap-1"
+      aria-label={`HP ${hp} dari ${maxHp}`}
+    >
       {Array.from({ length: maxHp }, (_, i) => {
         const filled = i < hp;
         return (
           <span
             key={i}
-            className={`h-3.5 w-3.5 rounded-sm border transition-all duration-300 ${
+            className={`h-3 w-3 rounded-[3px] border transition-all duration-300 ${
               filled
                 ? isCurrent
-                  ? "border-amber-200/80 bg-gradient-to-br from-amber-300 to-red-600 shadow-[0_0_10px_rgba(245,158,11,0.45)]"
+                  ? "border-amber-200/80 bg-gradient-to-br from-amber-300 to-red-600 shadow-[0_0_8px_rgba(245,158,11,0.45)]"
                   : "border-red-300/60 bg-gradient-to-br from-red-400 to-red-700"
-                : "border-stone-700 bg-black/50 opacity-50"
+                : "border-stone-700 bg-black/50 opacity-45"
             }`}
           />
         );
@@ -83,62 +94,70 @@ function HpPips({
 }
 
 export function GunRouletteGame() {
-  // Lobby settings
+  // Active mode
   const [mode, setMode] = useState<GameMode>("bot");
   const [difficulty, setDifficulty] = useState<Difficulty>("sharp");
-  const [startingHp, setStartingHp] = useState<number>(4);
+  const [inMenu, setInMenu] = useState<boolean>(true);
 
-  // Core game state
+  // Offline game state
   const [phase, setPhase] = useState<GamePhase>("lobby");
   const [round, setRound] = useState<number>(1);
-  const [players, setPlayers] = useState<[PlayerState, PlayerState]>(() => [
+  const [players, setPlayers] = useState<PlayerState[]>(() => [
     createInitialPlayer(0, "Kamu", false, 4),
-    createInitialPlayer(1, "Dealer Bot", true, 4),
+    createInitialPlayer(1, "Dealer (Sharp)", true, 4),
   ]);
-  const [activePlayer, setActivePlayer] = useState<0 | 1>(0);
-  const [chambers, setChambers] = useState<ChamberState[]>([
-    "live",
-    "blank",
-    "blank",
-    "empty",
-    "empty",
-    "empty",
-  ]);
+  const [activePlayer, setActivePlayer] = useState<number>(0);
+  const [chambers, setChambers] = useState<ChamberState[]>(
+    makeUnorderedPreviewChambers(1, 2)
+  );
   const [totalShells, setTotalShells] = useState<number>(3);
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [spentShells, setSpentShells] = useState<Shell[]>([]);
   const [overcharge, setOvercharge] = useState<boolean>(false);
   const [peekedShell, setPeekedShell] = useState<Shell | null>(null);
-  const [privatePeekModal, setPrivatePeekModal] = useState<{
-    playerName: string;
-    shell: Shell;
-  } | null>(null);
   const [botKnownShell, setBotKnownShell] = useState<Shell | null>(null);
-  const [winnerId, setWinnerId] = useState<0 | 1 | null>(null);
-
-  // Visuals & UI
-  const [rotationDeg, setRotationDeg] = useState<number>(0);
-  const [isSpinning, setIsSpinning] = useState<boolean>(false);
-  const [shaking, setShaking] = useState<boolean>(false);
-  const [shotVisual, setShotVisual] = useState<ShotVisual | null>(null);
-  const [callout, setCallout] = useState<{
-    text: string;
-    tone: "live" | "blank" | "item" | "warn";
-    nonce: number;
-  } | null>(null);
-  const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [muted, setMuted] = useState<boolean>(false);
-  const [showOddsHint, setShowOddsHint] = useState<boolean>(true);
-  const [rulesOpen, setRulesOpen] = useState<boolean>(false);
+  const [winnerId, setWinnerId] = useState<number | null>(null);
   const [introMeta, setIntroMeta] = useState<{ live: number; blank: number }>({
     live: 1,
     blank: 2,
   });
+  const [rotationDeg, setRotationDeg] = useState<number>(0);
+  const [isSpinning, setIsSpinning] = useState<boolean>(false);
+  const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [callout, setCallout] = useState<CalloutState | null>(null);
+  const [shotVisual, setShotVisual] = useState<ShotVisual | null>(null);
+  const [shaking, setShaking] = useState<boolean>(false);
+
+  // Shared UI modals / intel
+  const [selectedTargetId, setSelectedTargetId] = useState<number | null>(null);
+  const [stealModalOpen, setStealModalOpen] = useState<boolean>(false);
+  const [privatePeekModal, setPrivatePeekModal] = useState<{
+    playerName: string;
+    title: string;
+    shell: Shell;
+    subtitle?: string;
+  } | null>(null);
+  const [offlineWalkieIntel, setOfflineWalkieIntel] = useState<
+    Record<number, WalkieIntel | null>
+  >({});
+  const [muted, setMuted] = useState<boolean>(false);
+  const [showOddsHint, setShowOddsHint] = useState<boolean>(true);
+  const [rulesOpen, setRulesOpen] = useState<boolean>(false);
+  const [copiedCode, setCopiedCode] = useState<boolean>(false);
+
+  // Online multiplayer state
+  const [onlineSession, setOnlineSession] = useState<OnlineSession | null>(null);
+  const [onlineRoom, setOnlineRoom] = useState<OnlineRoomSnapshot | null>(null);
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [dismissedOnlinePeekKey, setDismissedOnlinePeekKey] = useState<string>("");
+  const [dismissedOnlineWalkieKey, setDismissedOnlineWalkieKey] = useState<string>("");
 
   const timersRef = useRef<number[]>([]);
   const logSeqRef = useRef<number>(0);
-  const shotSeqRef = useRef<number>(0);
+  const seqRef = useRef<number>(0);
   const botBusyRef = useRef<boolean>(false);
+  const lastOnlineShotRef = useRef<number>(0);
+  const lastOnlineSpinRef = useRef<boolean>(false);
 
   const schedule = useCallback((fn: () => void, ms: number) => {
     const id = window.setTimeout(() => {
@@ -155,9 +174,7 @@ export function GunRouletteGame() {
     timersRef.current = [];
   }, []);
 
-  useEffect(() => {
-    return () => clearTimers();
-  }, [clearTimers]);
+  useEffect(() => () => clearTimers(), [clearTimers]);
 
   const addLog = useCallback(
     (
@@ -174,15 +191,15 @@ export function GunRouletteGame() {
         message,
         tone,
       };
-      setLogs((prev) => [entry, ...prev].slice(0, 6));
+      setLogs((prev) => [entry, ...prev].slice(0, 8));
     },
     []
   );
 
   const triggerCallout = useCallback(
-    (text: string, tone: "live" | "blank" | "item" | "warn") => {
-      shotSeqRef.current += 1;
-      setCallout({ text, tone, nonce: shotSeqRef.current });
+    (text: string, tone: CalloutState["tone"]) => {
+      seqRef.current += 1;
+      setCallout({ text, tone, nonce: seqRef.current });
     },
     []
   );
@@ -195,25 +212,21 @@ export function GunRouletteGame() {
     });
   }, []);
 
-  const beginRound = useCallback(
-    (
-      nextRound: number,
-      nextPlayers: [PlayerState, PlayerState],
-      starter: 0 | 1
-    ) => {
-      const generated = generateRoundCylinder(nextRound);
-      const updatedPlayers: [PlayerState, PlayerState] = [
-        {
-          ...nextPlayers[0],
-          items: dealItems(nextPlayers[0].items, 2),
+  // Offline round loader
+  const beginOfflineRound = useCallback(
+    (nextRound: number, nextPlayers: PlayerState[], starterId: number) => {
+      const generated = generateRoundCylinder(nextRound, nextPlayers.length);
+      const updatedPlayers = nextPlayers.map((p) => {
+        if (p.hp <= 0 || p.eliminated) return { ...p, skipped: false };
+        return {
+          ...p,
           skipped: false,
-        },
-        {
-          ...nextPlayers[1],
-          items: dealItems(nextPlayers[1].items, 2),
-          skipped: false,
-        },
-      ];
+          items: dealItems(p.items, nextPlayers.length, 2),
+        };
+      });
+
+      const aliveIds = getAlivePlayerIds(updatedPlayers);
+      const active = aliveIds.includes(starterId) ? starterId : aliveIds[0] ?? 0;
 
       setRound(nextRound);
       setPlayers(updatedPlayers);
@@ -224,8 +237,10 @@ export function GunRouletteGame() {
       setOvercharge(false);
       setPeekedShell(null);
       setPrivatePeekModal(null);
+      setOfflineWalkieIntel({});
+      setStealModalOpen(false);
       setBotKnownShell(null);
-      setActivePlayer(starter);
+      setActivePlayer(active);
       setIntroMeta({ live: generated.liveCount, blank: generated.blankCount });
       setIsSpinning(false);
       setRotationDeg(0);
@@ -235,7 +250,7 @@ export function GunRouletteGame() {
       addLog(
         nextRound,
         "Meja",
-        `Ronde ${nextRound}: ${generated.liveCount} LIVE · ${generated.blankCount} BLANK dimuat (+2 item).`,
+        `Ronde ${nextRound}: ${generated.liveCount} LIVE · ${generated.blankCount} BLANK dimuat (+2 alat).`,
         "system"
       );
 
@@ -246,152 +261,430 @@ export function GunRouletteGame() {
         schedule(() => {
           setIsSpinning(false);
           setPhase("playing");
-        }, 1080);
+        }, 1050);
       }, 1750);
     },
     [addLog, schedule]
   );
 
-  const skipIntroAndSpin = useCallback(() => {
-    if (phase !== "round_intro" || isSpinning) return;
-    clearTimers();
-    setIsSpinning(true);
-    setRotationDeg(720);
-    sound.spin();
-    schedule(() => {
-      setIsSpinning(false);
-      setPhase("playing");
-    }, 1050);
-  }, [clearTimers, isSpinning, phase, schedule]);
+  const startOfflineMatch = useCallback(
+    (config: {
+      mode: "bot" | "pvp";
+      difficulty: Difficulty;
+      maxHp: number;
+      playerCount: number;
+      playerNames: string[];
+    }) => {
+      clearTimers();
+      botBusyRef.current = false;
+      setOnlineSession(null);
+      setOnlineRoom(null);
+      setOnlineError(null);
+      setMode(config.mode);
+      setDifficulty(config.difficulty);
+      setInMenu(false);
+      setWinnerId(null);
+      setLogs([]);
+      setShotVisual(null);
+      setCallout(null);
+      setSelectedTargetId(null);
 
-  const startMatch = useCallback(() => {
+      const created: PlayerState[] = Array.from(
+        { length: config.playerCount },
+        (_, i) =>
+          createInitialPlayer(
+            i,
+            config.playerNames[i] ?? `Pemain ${i + 1}`,
+            config.mode === "bot" && i === 1,
+            config.maxHp
+          )
+      );
+
+      beginOfflineRound(1, created, 0);
+    },
+    [beginOfflineRound, clearTimers]
+  );
+
+  const returnToMenu = useCallback(() => {
     clearTimers();
     botBusyRef.current = false;
-    setWinnerId(null);
-    setLogs([]);
-    setShotVisual(null);
-    setCallout(null);
-
-    const p0 = createInitialPlayer(
-      0,
-      mode === "bot" ? "Kamu" : "Pemain 1",
-      false,
-      startingHp
-    );
-    const p1 = createInitialPlayer(
-      1,
-      mode === "bot" ? `Dealer (${DIFFICULTY_META[difficulty].label})` : "Pemain 2",
-      mode === "bot",
-      startingHp
-    );
-
-    beginRound(1, [p0, p1], 0);
-  }, [beginRound, clearTimers, difficulty, mode, startingHp]);
-
-  const returnToLobby = useCallback(() => {
-    clearTimers();
-    botBusyRef.current = false;
+    setOnlineSession(null);
+    setOnlineRoom(null);
+    setOnlineError(null);
+    setInMenu(true);
     setPhase("lobby");
     setPrivatePeekModal(null);
+    setStealModalOpen(false);
     setPeekedShell(null);
+    setOfflineWalkieIntel({});
     setShotVisual(null);
     setCallout(null);
   }, [clearTimers]);
 
-  const finishTurnTransition = useCallback(
+  // Online API helpers
+  const handleCreateOnline = useCallback(
+    async (config: {
+      hostName: string;
+      maxPlayers: number;
+      maxHp: number;
+    }): Promise<string | null> => {
+      try {
+        const res = await fetch("/api/rooms", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(config),
+        });
+        const data = (await res.json()) as {
+          error?: string;
+          roomCode: string;
+          playerId: number;
+          token: string;
+          state: OnlineRoomSnapshot;
+        };
+        if (!res.ok) return data.error ?? "Gagal membuat room.";
+        setMode("online");
+        setInMenu(false);
+        setOnlineSession({
+          code: data.roomCode,
+          playerId: data.playerId,
+          token: data.token,
+        });
+        setOnlineRoom(data.state);
+        setOnlineError(null);
+        setSelectedTargetId(null);
+        lastOnlineShotRef.current = data.state.lastShot?.nonce ?? 0;
+        lastOnlineSpinRef.current = data.state.isSpinning;
+        return null;
+      } catch {
+        return "Gagal terhubung ke server room.";
+      }
+    },
+    []
+  );
+
+  const handleJoinOnline = useCallback(
+    async (config: { code: string; playerName: string }): Promise<string | null> => {
+      try {
+        const res = await fetch(
+          `/api/rooms/${encodeURIComponent(config.code)}/join`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ playerName: config.playerName }),
+          }
+        );
+        const data = (await res.json()) as {
+          error?: string;
+          roomCode: string;
+          playerId: number;
+          token: string;
+          state: OnlineRoomSnapshot;
+        };
+        if (!res.ok) return data.error ?? "Gagal bergabung ke room.";
+        setMode("online");
+        setInMenu(false);
+        setOnlineSession({
+          code: data.roomCode,
+          playerId: data.playerId,
+          token: data.token,
+        });
+        setOnlineRoom(data.state);
+        setOnlineError(null);
+        setSelectedTargetId(null);
+        lastOnlineShotRef.current = data.state.lastShot?.nonce ?? 0;
+        lastOnlineSpinRef.current = data.state.isSpinning;
+        return null;
+      } catch {
+        return "Gagal terhubung ke server room.";
+      }
+    },
+    []
+  );
+
+  const handleStartOnlineMatch = useCallback(async () => {
+    if (!onlineSession) return;
+    try {
+      const res = await fetch(
+        `/api/rooms/${encodeURIComponent(onlineSession.code)}/start`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            playerId: onlineSession.playerId,
+            token: onlineSession.token,
+          }),
+        }
+      );
+      const data = (await res.json()) as {
+        error?: string;
+        state?: OnlineRoomSnapshot;
+      };
+      if (!res.ok || !data.state) {
+        setOnlineError(data.error ?? "Gagal memulai permainan.");
+        return;
+      }
+      setOnlineError(null);
+      setOnlineRoom(data.state);
+      sound.load();
+    } catch {
+      setOnlineError("Koneksi terputus.");
+    }
+  }, [onlineSession]);
+
+  const sendOnlineAction = useCallback(
+    async (action: Record<string, unknown>) => {
+      if (!onlineSession) return;
+      try {
+        const res = await fetch(
+          `/api/rooms/${encodeURIComponent(onlineSession.code)}/action`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              playerId: onlineSession.playerId,
+              token: onlineSession.token,
+              action,
+            }),
+          }
+        );
+        const data = (await res.json()) as {
+          error?: string;
+          state?: OnlineRoomSnapshot;
+        };
+        if (!res.ok || !data.state) {
+          setOnlineError(data.error ?? "Aksi gagal.");
+          return;
+        }
+        setOnlineError(null);
+        setOnlineRoom(data.state);
+      } catch {
+        setOnlineError("Koneksi terputus.");
+      }
+    },
+    [onlineSession]
+  );
+
+  // Poll online room state
+  useEffect(() => {
+    if (mode !== "online" || !onlineSession) return;
+    let active = true;
+    const poll = async () => {
+      try {
+        const qs = new URLSearchParams({
+          playerId: String(onlineSession.playerId),
+          token: onlineSession.token,
+        });
+        const res = await fetch(
+          `/api/rooms/${encodeURIComponent(onlineSession.code)}?${qs.toString()}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { state?: OnlineRoomSnapshot };
+        if (!active || !data.state) return;
+
+        const snap = data.state;
+        // Trigger SFX on newly observed spin or shot
+        if (snap.isSpinning && !lastOnlineSpinRef.current) {
+          sound.spin();
+        }
+        lastOnlineSpinRef.current = snap.isSpinning;
+
+        if (snap.lastShot && snap.lastShot.nonce > lastOnlineShotRef.current) {
+          lastOnlineShotRef.current = snap.lastShot.nonce;
+          if (snap.lastShot.kind === "live") {
+            sound.live(snap.lastShot.damage >= 2);
+            setShaking(true);
+            schedule(() => setShaking(false), 450);
+          } else if (snap.lastShot.kind === "blank") {
+            sound.blank();
+          } else {
+            sound.soda();
+          }
+        }
+        setOnlineRoom(snap);
+      } catch {
+        // Silent retry next tick
+      }
+    };
+    const interval = window.setInterval(() => void poll(), 700);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [mode, onlineSession, schedule]);
+
+  // Unified view values (Offline vs Online)
+  const isOnline = mode === "online" && onlineRoom !== null;
+  const viewPhase: GamePhase = isOnline ? onlineRoom.phase : phase;
+  const viewRound = isOnline ? onlineRoom.round : round;
+  const viewPlayers = isOnline ? onlineRoom.players : players;
+  const viewActiveId = isOnline ? onlineRoom.activePlayer : activePlayer;
+  const viewChambers = isOnline ? onlineRoom.previewChambers : chambers;
+  const viewCurrentIndex = isOnline ? onlineRoom.currentIndex : currentIndex;
+  const viewSpentShells = isOnline ? onlineRoom.spentShells : spentShells;
+  const viewOvercharge = isOnline ? onlineRoom.overcharge : overcharge;
+  const viewRotationDeg = isOnline ? onlineRoom.rotationDeg : rotationDeg;
+  const viewIsSpinning = isOnline ? onlineRoom.isSpinning : isSpinning;
+  const viewWinnerId = isOnline ? onlineRoom.winnerId : winnerId;
+  const viewLogs = isOnline ? onlineRoom.logs : logs;
+  const viewCallout = isOnline ? onlineRoom.lastCallout : callout;
+  const viewShotVisual = isOnline ? onlineRoom.lastShot : shotVisual;
+  const viewIntroMeta = isOnline ? onlineRoom.introMeta : introMeta;
+  const viewRemaining = useMemo(
+    () =>
+      isOnline
+        ? onlineRoom.remaining
+        : getRemainingCounts(chambers, currentIndex),
+    [chambers, currentIndex, isOnline, onlineRoom]
+  );
+
+  // Who sits at the bottom seat?
+  // - Online: always yourself (`onlineSession.playerId`)
+  // - Offline PvP: always the active player so Pass & Play controls stay fixed at the bottom!
+  // - Offline Bot: always Player 0 ("Kamu")
+  const bottomPlayerId = isOnline
+    ? onlineSession?.playerId ?? 0
+    : mode === "pvp"
+      ? viewActiveId
+      : 0;
+
+  const bottomPlayer =
+    viewPlayers.find((p) => p.id === bottomPlayerId) ?? viewPlayers[0];
+  const activeObj =
+    viewPlayers.find((p) => p.id === viewActiveId) ?? viewPlayers[0];
+  const topPlayers = viewPlayers.filter((p) => p.id !== bottomPlayer.id);
+  const aliveRivalsOfActive = viewPlayers.filter(
+    (p) => p.id !== activeObj.id && p.hp > 0 && !p.eliminated
+  );
+
+  // Ensure selected target is always an alive rival of the active player
+  const effectiveTargetId = useMemo(() => {
+    if (
+      selectedTargetId !== null &&
+      aliveRivalsOfActive.some((r) => r.id === selectedTargetId)
+    ) {
+      return selectedTargetId;
+    }
+    const nextId = getNextAlivePlayerId(viewPlayers, activeObj.id);
+    if (aliveRivalsOfActive.some((r) => r.id === nextId)) return nextId;
+    return aliveRivalsOfActive[0]?.id ?? activeObj.id;
+  }, [activeObj.id, aliveRivalsOfActive, selectedTargetId, viewPlayers]);
+
+  const effectiveTargetObj =
+    viewPlayers.find((p) => p.id === effectiveTargetId) ?? aliveRivalsOfActive[0];
+
+  const isMyTurn = isOnline
+    ? onlineRoom.status === "playing" &&
+      viewPhase === "playing" &&
+      viewActiveId === onlineSession?.playerId
+    : viewPhase === "playing" && !activeObj.isBot;
+
+  const humanCanAct = isMyTurn && !privatePeekModal && !stealModalOpen;
+
+  // Offline turn transition logic
+  const finishOfflineTurn = useCallback(
     (
-      currentTurn: 0 | 1,
+      shooterId: number,
       keepTurn: boolean,
-      latestPlayers: [PlayerState, PlayerState],
+      latestPlayers: PlayerState[],
       nextIdx: number,
       currentTotal: number,
       currentRound: number
     ) => {
-      // Check winner
-      if (latestPlayers[0].hp <= 0 || latestPlayers[1].hp <= 0) {
-        const winner: 0 | 1 = latestPlayers[0].hp > 0 ? 0 : 1;
+      const aliveIds = getAlivePlayerIds(latestPlayers);
+      if (aliveIds.length <= 1) {
+        const winner = aliveIds[0] ?? 0;
         setWinnerId(winner);
         setPhase("gameover");
-        if (latestPlayers[winner].isBot) sound.lose();
+        if (latestPlayers[winner]?.isBot) sound.lose();
         else sound.win();
         addLog(
           currentRound,
-          latestPlayers[winner].name,
+          latestPlayers[winner]?.name ?? "Pemain",
           "Memenangkan duel!",
           "system"
         );
         return;
       }
 
-      // Check empty cylinder -> next round
+      const shooterAlive = aliveIds.includes(shooterId);
+
       if (nextIdx >= currentTotal) {
-        const starter: 0 | 1 = keepTurn ? currentTurn : currentTurn === 0 ? 1 : 0;
+        const starter =
+          keepTurn && shooterAlive
+            ? shooterId
+            : getNextAlivePlayerId(latestPlayers, shooterId);
         addLog(currentRound, "Meja", "Silinder kosong — memuat ronde baru...", "system");
         schedule(() => {
-          beginRound(currentRound + 1, latestPlayers, starter);
+          beginOfflineRound(currentRound + 1, latestPlayers, starter);
         }, 550);
         return;
       }
 
-      if (keepTurn) {
-        setActivePlayer(currentTurn);
+      if (keepTurn && shooterAlive) {
+        setActivePlayer(shooterId);
         setPhase("playing");
         return;
       }
 
-      const rivalId: 0 | 1 = currentTurn === 0 ? 1 : 0;
-      if (latestPlayers[rivalId].skipped) {
-        const cleared: [PlayerState, PlayerState] = [
-          { ...latestPlayers[0] },
-          { ...latestPlayers[1] },
-        ];
-        cleared[rivalId] = { ...cleared[rivalId], skipped: false };
-        setPlayers(cleared);
-        triggerCallout(`${cleared[rivalId].name} TER-SKIP!`, "warn");
-        addLog(
-          currentRound,
-          cleared[rivalId].name,
-          "Melewatkan giliran (Jammer).",
-          "warn"
-        );
-        setActivePlayer(currentTurn);
-        setPhase("playing");
-        return;
+      // Clockwise respecting Tuas (skipped)
+      const cloned = latestPlayers.map((p) => ({ ...p }));
+      let nextId = getNextAlivePlayerId(cloned, shooterId);
+      let guard = 0;
+      while (guard < cloned.length) {
+        guard += 1;
+        const cand = cloned.find((p) => p.id === nextId);
+        if (cand && cand.skipped) {
+          cand.skipped = false;
+          setPlayers([...cloned]);
+          triggerCallout(`${cand.name} TER-SKIP!`, "warn");
+          addLog(currentRound, cand.name, "Giliran dilewati (Tuas).", "warn");
+          nextId = getNextAlivePlayerId(cloned, nextId);
+          continue;
+        }
+        break;
       }
 
-      setActivePlayer(rivalId);
+      setActivePlayer(nextId);
       setPhase("playing");
     },
-    [addLog, beginRound, schedule, triggerCallout]
+    [addLog, beginOfflineRound, schedule, triggerCallout]
   );
 
-  const executeShot = useCallback(
-    (target: "self" | "rival") => {
+  const executeOfflineShot = useCallback(
+    (targetPlayerId: number) => {
       if (phase !== "playing") return;
       const shell = chambers[currentIndex];
-      if (!shell || shell === "empty") return;
+      if (shell !== "live" && shell !== "blank") return;
 
       const shooterId = activePlayer;
-      const rivalId: 0 | 1 = shooterId === 0 ? 1 : 0;
-      const targetId: 0 | 1 = target === "self" ? shooterId : rivalId;
+      const targetObj = players.find((p) => p.id === targetPlayerId);
+      if (!targetObj || targetObj.hp <= 0 || targetObj.eliminated) return;
+
+      const isSelf = targetPlayerId === shooterId;
       const dmg = shell === "live" ? (overcharge ? 2 : 1) : 0;
 
       setPhase("resolving");
       setPeekedShell(null);
       setPrivatePeekModal(null);
+      setOfflineWalkieIntel({});
+      setStealModalOpen(false);
       setBotKnownShell(null);
 
-      const nextPlayers: [PlayerState, PlayerState] = [
-        { ...players[0], stats: { ...players[0].stats } },
-        { ...players[1], stats: { ...players[1].stats } },
-      ];
-      nextPlayers[shooterId].stats.shotsFired += 1;
+      const nextPlayers = players.map((p) => ({
+        ...p,
+        stats: { ...p.stats },
+      }));
+      const shooter = nextPlayers.find((p) => p.id === shooterId)!;
+      const target = nextPlayers.find((p) => p.id === targetPlayerId)!;
+      shooter.stats.shotsFired += 1;
 
       if (shell === "live") {
-        nextPlayers[targetId].hp = Math.max(0, nextPlayers[targetId].hp - dmg);
-        if (target === "rival") {
-          nextPlayers[shooterId].stats.liveHitsDealt += 1;
-          nextPlayers[shooterId].stats.damageDealt += dmg;
+        target.hp = Math.max(0, target.hp - dmg);
+        if (target.hp === 0) target.eliminated = true;
+        if (!isSelf) {
+          shooter.stats.liveHitsDealt += 1;
+          shooter.stats.damageDealt += dmg;
         }
         sound.live(overcharge);
         setShaking(true);
@@ -402,55 +695,48 @@ export function GunRouletteGame() {
         );
         addLog(
           round,
-          nextPlayers[shooterId].name,
-          target === "self"
+          shooter.name,
+          isSelf
             ? `Menguji diri sendiri → LIVE (−${dmg} HP).`
-            : `Menembak ${nextPlayers[rivalId].name} → LIVE (−${dmg} HP).`,
+            : `Menembak ${target.name} → LIVE (−${dmg} HP).`,
           "live"
         );
       } else {
-        if (target === "self") {
-          nextPlayers[shooterId].stats.blanksSurvived += 1;
-        }
+        if (isSelf) shooter.stats.blanksSurvived += 1;
         sound.blank();
-        triggerCallout(
-          target === "self" ? "BLANK! +1 GILIRAN" : "BLANK!",
-          "blank"
-        );
+        triggerCallout(isSelf ? "BLANK! +1 GILIRAN" : "BLANK!", "blank");
         addLog(
           round,
-          nextPlayers[shooterId].name,
-          target === "self"
+          shooter.name,
+          isSelf
             ? "Menguji diri sendiri → BLANK (dapat giliran lagi!)."
-            : `Menembak ${nextPlayers[rivalId].name} → BLANK.`,
+            : `Menembak ${target.name} → BLANK.`,
           "blank"
         );
       }
 
-      shotSeqRef.current += 1;
+      seqRef.current += 1;
       setShotVisual({
         kind: shell,
-        targetId,
+        targetId: targetPlayerId,
         damage: dmg,
-        nonce: shotSeqRef.current,
+        nonce: seqRef.current,
       });
 
       setPlayers(nextPlayers);
       setOvercharge(false);
 
-      const nextIndex = currentIndex + 1;
+      const nextIdx = currentIndex + 1;
       setSpentShells((prev) => [...prev, shell]);
-      setCurrentIndex(nextIndex);
+      setCurrentIndex(nextIdx);
       setRotationDeg((prev) => prev - 60);
 
-      const keepTurn = target === "self" && shell === "blank";
-
       schedule(() => {
-        finishTurnTransition(
+        finishOfflineTurn(
           shooterId,
-          keepTurn,
+          isSelf && shell === "blank",
           nextPlayers,
-          nextIndex,
+          nextIdx,
           totalShells,
           round
         );
@@ -461,7 +747,7 @@ export function GunRouletteGame() {
       addLog,
       chambers,
       currentIndex,
-      finishTurnTransition,
+      finishOfflineTurn,
       overcharge,
       phase,
       players,
@@ -472,94 +758,82 @@ export function GunRouletteGame() {
     ]
   );
 
-  const isItemDisabledFor = useCallback(
-    (player: PlayerState, rival: PlayerState, item: ItemId): boolean => {
-      if (item === "medkit") return player.hp >= player.maxHp;
-      if (item === "overcharge") return overcharge;
-      if (item === "jam") return rival.skipped;
-      if (item === "spin") return totalShells - currentIndex < 2;
-      return false;
-    },
-    [currentIndex, overcharge, totalShells]
-  );
-
-  const useItem = useCallback(
-    (item: ItemId) => {
+  const executeOfflineItem = useCallback(
+    (item: ItemId, stealTarget?: { targetPlayerId: number; itemIndex: number }) => {
       if (phase !== "playing") return;
       const actorId = activePlayer;
-      const rivalId: 0 | 1 = actorId === 0 ? 1 : 0;
-      const actor = players[actorId];
-      const rival = players[rivalId];
+      const actorObj = players.find((p) => p.id === actorId);
+      if (!actorObj) return;
 
-      const idxInHand = actor.items.indexOf(item);
+      const idxInHand = actorObj.items.indexOf(item);
       if (idxInHand === -1) return;
-      if (isItemDisabledFor(actor, rival, item)) return;
 
-      const updatedItems = [...actor.items];
-      updatedItems.splice(idxInHand, 1);
+      const remaining = getRemainingCounts(chambers, currentIndex);
+      if (
+        isItemDisabledForPlayer({
+          item,
+          actor: actorObj,
+          players,
+          overcharge,
+          remainingTotal: remaining.total,
+        })
+      ) {
+        return;
+      }
 
-      const nextPlayers: [PlayerState, PlayerState] = [
-        { ...players[0], stats: { ...players[0].stats } },
-        { ...players[1], stats: { ...players[1].stats } },
-      ];
-      nextPlayers[actorId].items = updatedItems;
-      nextPlayers[actorId].stats.itemsUsed += 1;
+      const nextPlayers = players.map((p) => ({
+        ...p,
+        items: [...p.items],
+        stats: { ...p.stats },
+      }));
+      const actor = nextPlayers.find((p) => p.id === actorId)!;
+      actor.items.splice(idxInHand, 1);
+      actor.stats.itemsUsed += 1;
 
-      if (item === "loupe") {
+      if (item === "knife") {
+        sound.knife();
+        setOvercharge(true);
+        setPlayers(nextPlayers);
+        triggerCallout("PISAU! 2× DMG", "item");
+        addLog(round, actor.name, "Memakai Pisau (tembakan LIVE berikutnya 2 DMG).", "item");
+      } else if (item === "magnifier") {
         const nextShell = chambers[currentIndex];
         if (nextShell !== "live" && nextShell !== "blank") return;
         sound.peek();
         setPlayers(nextPlayers);
         if (actor.isBot) {
           setBotKnownShell(nextShell);
-          triggerCallout(`${actor.name} memakai Loupe`, "item");
-          addLog(round, actor.name, "Mengintip slot berikutnya (Loupe).", "item");
+          triggerCallout(`${actor.name} memakai Kaca Pembesar`, "item");
+          addLog(round, actor.name, "Melihat isi peluru saat ini (Kaca Pembesar).", "item");
         } else if (mode === "pvp") {
-          setPrivatePeekModal({ playerName: actor.name, shell: nextShell });
-          addLog(round, actor.name, "Mengintip slot berikutnya secara rahasia.", "item");
+          setPrivatePeekModal({
+            playerName: actor.name,
+            title: "Kaca Pembesar",
+            shell: nextShell,
+            subtitle: "Isi peluru saat ini adalah:",
+          });
+          addLog(round, actor.name, "Melihat isi peluru saat ini secara rahasia.", "item");
         } else {
           setPeekedShell(nextShell);
           triggerCallout(
-            `INTIP: ${nextShell === "live" ? "LIVE" : "BLANK"}`,
+            `LIHAT: ${nextShell === "live" ? "LIVE" : "BLANK"}`,
             nextShell
           );
           addLog(
             round,
             actor.name,
-            `Mengintip slot berikutnya → ${nextShell.toUpperCase()}.`,
+            `Kaca Pembesar → ${nextShell.toUpperCase()}.`,
             "item"
           );
         }
-        return;
-      }
-
-      if (item === "spin") {
-        sound.spin();
-        const respun = respinRemaining(chambers, currentIndex, totalShells);
-        setChambers(respun);
-        setPeekedShell(null);
-        setPrivatePeekModal(null);
-        setBotKnownShell(null);
-        setPlayers(nextPlayers);
-        setPhase("resolving");
-        setIsSpinning(true);
-        setRotationDeg((prev) => prev - 720);
-        triggerCallout("RE-SPIN! SILINDER DIACAK", "item");
-        addLog(round, actor.name, "Memutar ulang sisa peluru (Re-Spin).", "item");
-        schedule(() => {
-          setIsSpinning(false);
-          setPhase("playing");
-        }, 1050);
-        return;
-      }
-
-      if (item === "eject") {
+      } else if (item === "soda") {
         const popped = chambers[currentIndex];
         if (popped !== "live" && popped !== "blank") return;
-        sound.eject();
+        sound.soda();
         setPhase("resolving");
         setPeekedShell(null);
         setPrivatePeekModal(null);
+        setOfflineWalkieIntel({});
         setBotKnownShell(null);
         setPlayers(nextPlayers);
 
@@ -568,12 +842,12 @@ export function GunRouletteGame() {
         setCurrentIndex(nextIdx);
         setRotationDeg((prev) => prev - 60);
 
-        shotSeqRef.current += 1;
+        seqRef.current += 1;
         setShotVisual({
           kind: popped === "live" ? "eject_live" : "eject_blank",
           targetId: null,
           damage: 0,
-          nonce: shotSeqRef.current,
+          nonce: seqRef.current,
         });
         triggerCallout(
           `DIBUANG: ${popped === "live" ? "LIVE" : "BLANK"}`,
@@ -582,67 +856,126 @@ export function GunRouletteGame() {
         addLog(
           round,
           actor.name,
-          `Membuang slot berikutnya → ${popped.toUpperCase()} (Eject).`,
+          `Minum Soda → mengeluarkan ${popped.toUpperCase()}.`,
           popped
         );
 
         schedule(() => {
           if (nextIdx >= totalShells) {
-            beginRound(round + 1, nextPlayers, actorId);
+            beginOfflineRound(round + 1, nextPlayers, actorId);
           } else {
             setPhase("playing");
           }
         }, 780);
-        return;
-      }
-
-      if (item === "overcharge") {
-        sound.overcharge();
-        setOvercharge(true);
+      } else if (item === "gloves") {
+        const victim = stealTarget
+          ? nextPlayers.find(
+              (p) =>
+                p.id === stealTarget.targetPlayerId &&
+                p.id !== actorId &&
+                p.hp > 0 &&
+                !p.eliminated &&
+                p.items.length > 0
+            )
+          : getStealablePlayers(nextPlayers, actorId)[0];
+        if (!victim) return;
+        const stealIdx =
+          stealTarget &&
+          stealTarget.itemIndex >= 0 &&
+          stealTarget.itemIndex < victim.items.length
+            ? stealTarget.itemIndex
+            : 0;
+        const [stolen] = victim.items.splice(stealIdx, 1);
+        actor.items.push(stolen);
+        actor.stats.itemsStolen += 1;
+        sound.steal();
         setPlayers(nextPlayers);
-        triggerCallout("OVERCHARGE! 2× DMG", "item");
+        triggerCallout(`AMBIL ${ITEM_DEFS[stolen].name.toUpperCase()}!`, "item");
         addLog(
           round,
           actor.name,
-          "Mengaktifkan Overcharge (tembakan LIVE berikutnya 2 DMG).",
+          `Sarung Tangan → mengambil ${ITEM_DEFS[stolen].name} dari ${victim.name}.`,
           "item"
         );
-        return;
-      }
-
-      if (item === "medkit") {
+      } else if (item === "medicine") {
         sound.heal();
-        nextPlayers[actorId].hp = Math.min(
-          nextPlayers[actorId].maxHp,
-          nextPlayers[actorId].hp + 1
-        );
+        actor.hp = Math.min(actor.maxHp, actor.hp + 1);
         setPlayers(nextPlayers);
         triggerCallout("+1 HP PULIH", "item");
-        addLog(round, actor.name, "Memakai Patch (+1 HP).", "item");
-        return;
-      }
-
-      if (item === "jam") {
-        sound.jam();
-        nextPlayers[rivalId].skipped = true;
+        addLog(round, actor.name, "Memakai Obat (+1 HP).", "item");
+      } else if (item === "lever") {
+        const nextId = getNextAlivePlayerId(nextPlayers, actorId);
+        const nextP = nextPlayers.find((p) => p.id === nextId);
+        if (nextP && nextP.id !== actorId) {
+          sound.lever();
+          nextP.skipped = true;
+          setPlayers(nextPlayers);
+          triggerCallout(`${nextP.name} DI-SKIP!`, "warn");
+          addLog(
+            round,
+            actor.name,
+            `Menarik Tuas → giliran ${nextP.name} akan dilewati.`,
+            "warn"
+          );
+        }
+      } else if (item === "pocket_watch") {
+        sound.spin();
+        const respun = respinRemaining(chambers, currentIndex, totalShells);
+        setChambers(respun);
+        setPeekedShell(null);
+        setPrivatePeekModal(null);
+        setOfflineWalkieIntel({});
+        setBotKnownShell(null);
         setPlayers(nextPlayers);
-        triggerCallout(`${rival.name} DI-JAM!`, "warn");
-        addLog(
-          round,
-          actor.name,
-          `Memasang Jammer pada ${rival.name} (lewat 1 giliran).`,
-          "warn"
-        );
+        setPhase("resolving");
+        setIsSpinning(true);
+        setRotationDeg((prev) => prev - 720);
+        triggerCallout("JAM SAKU! PELURU DIACAK", "item");
+        addLog(round, actor.name, "Memakai Jam Saku (mengacak isi peluru).", "item");
+        schedule(() => {
+          setIsSpinning(false);
+          setPhase("playing");
+        }, 1050);
+      } else if (item === "walkie_talkie") {
+        const intel = pickRandomRemainingShell(chambers, currentIndex, totalShells);
+        if (!intel) return;
+        sound.walkie();
+        setPlayers(nextPlayers);
+        if (actor.isBot) {
+          if (intel.relativeSlot === 1) setBotKnownShell(intel.shell);
+          triggerCallout(`${actor.name} memakai Walkie Talkie`, "item");
+          addLog(round, actor.name, "Menyadap 1 isi peluru acak (Walkie Talkie).", "item");
+        } else if (mode === "pvp") {
+          setPrivatePeekModal({
+            playerName: actor.name,
+            title: "Walkie Talkie",
+            shell: intel.shell,
+            subtitle: `Sinyal acak — Slot ke-${intel.relativeSlot} dari sekarang:`,
+          });
+          addLog(round, actor.name, "Menyadap 1 isi peluru acak secara rahasia.", "item");
+        } else {
+          setOfflineWalkieIntel((prev) => ({ ...prev, [actorId]: intel }));
+          triggerCallout(
+            `SINYAL #${intel.relativeSlot}: ${intel.shell.toUpperCase()}`,
+            intel.shell
+          );
+          addLog(
+            round,
+            actor.name,
+            `Walkie Talkie → slot ke-${intel.relativeSlot} adalah ${intel.shell.toUpperCase()}.`,
+            "item"
+          );
+        }
       }
     },
     [
       activePlayer,
       addLog,
-      beginRound,
+      beginOfflineRound,
       chambers,
       currentIndex,
-      isItemDisabledFor,
       mode,
+      overcharge,
       phase,
       players,
       round,
@@ -652,22 +985,106 @@ export function GunRouletteGame() {
     ]
   );
 
-  // Bot automation
+  // Unified UI handlers
+  const handleShoot = useCallback(
+    (target: "self" | "rival") => {
+      const targetId = target === "self" ? activeObj.id : effectiveTargetId;
+      if (isOnline) {
+        void sendOnlineAction({ type: "shoot", targetPlayerId: targetId });
+      } else {
+        executeOfflineShot(targetId);
+      }
+    },
+    [activeObj.id, effectiveTargetId, executeOfflineShot, isOnline, sendOnlineAction]
+  );
+
+  const handleUseItem = useCallback(
+    (item: ItemId) => {
+      if (item === "gloves") {
+        setStealModalOpen(true);
+        return;
+      }
+      if (isOnline) {
+        if (item === "knife") sound.knife();
+        else if (item === "magnifier") sound.peek();
+        else if (item === "medicine") sound.heal();
+        else if (item === "lever") sound.lever();
+        else if (item === "walkie_talkie") sound.walkie();
+        void sendOnlineAction({ type: "use_item", item });
+      } else {
+        executeOfflineItem(item);
+      }
+    },
+    [executeOfflineItem, isOnline, sendOnlineAction]
+  );
+
+  const handleStealPick = useCallback(
+    (targetPlayerId: number, itemIndex: number) => {
+      setStealModalOpen(false);
+      if (isOnline) {
+        sound.steal();
+        void sendOnlineAction({
+          type: "use_item",
+          item: "gloves",
+          targetPlayerId,
+          itemIndex,
+        });
+      } else {
+        executeOfflineItem("gloves", { targetPlayerId, itemIndex });
+      }
+    },
+    [executeOfflineItem, isOnline, sendOnlineAction]
+  );
+
+  const handleSkipIntro = useCallback(() => {
+    if (isOnline) {
+      void sendOnlineAction({ type: "skip_intro" });
+      return;
+    }
+    if (phase !== "round_intro" || isSpinning) return;
+    clearTimers();
+    setIsSpinning(true);
+    setRotationDeg(720);
+    sound.spin();
+    schedule(() => {
+      setIsSpinning(false);
+      setPhase("playing");
+    }, 1050);
+  }, [clearTimers, isOnline, isSpinning, phase, schedule, sendOnlineAction]);
+
+  const handleRematch = useCallback(() => {
+    if (isOnline) {
+      void sendOnlineAction({ type: "rematch" });
+      return;
+    }
+    clearTimers();
+    botBusyRef.current = false;
+    setWinnerId(null);
+    setLogs([]);
+    setShotVisual(null);
+    setCallout(null);
+    const resetPlayers = players.map((p) =>
+      createInitialPlayer(p.id, p.name, p.isBot, p.maxHp)
+    );
+    beginOfflineRound(1, resetPlayers, 0);
+  }, [beginOfflineRound, clearTimers, isOnline, players, sendOnlineAction]);
+
+  // Bot automation (offline only)
   useEffect(() => {
-    if (phase !== "playing") {
+    if (isOnline || phase !== "playing") {
       botBusyRef.current = false;
       return;
     }
-    const actor = players[activePlayer];
-    if (!actor.isBot) {
+    const actor = players.find((p) => p.id === activePlayer);
+    if (!actor || !actor.isBot) {
       botBusyRef.current = false;
       return;
     }
     if (botBusyRef.current) return;
     botBusyRef.current = true;
 
+    const rival = players.find((p) => p.id !== actor.id && p.hp > 0) ?? players[0];
     const counts = getRemainingCounts(chambers, currentIndex);
-    const rival = players[activePlayer === 0 ? 1 : 0];
     const decision = decideBotAction({
       difficulty,
       bot: actor,
@@ -683,9 +1100,19 @@ export function GunRouletteGame() {
       timersRef.current = timersRef.current.filter((t) => t !== id);
       botBusyRef.current = false;
       if (decision.type === "item") {
-        useItem(decision.item);
+        executeOfflineItem(
+          decision.item,
+          decision.targetPlayerId !== undefined && decision.itemIndex !== undefined
+            ? {
+                targetPlayerId: decision.targetPlayerId,
+                itemIndex: decision.itemIndex,
+              }
+            : undefined
+        );
       } else {
-        executeShot(decision.target);
+        executeOfflineShot(
+          decision.target === "self" ? actor.id : rival.id
+        );
       }
     }, thinkMs);
     timersRef.current.push(id);
@@ -701,11 +1128,12 @@ export function GunRouletteGame() {
     chambers,
     currentIndex,
     difficulty,
-    executeShot,
+    executeOfflineItem,
+    executeOfflineShot,
+    isOnline,
     overcharge,
     phase,
     players,
-    useItem,
   ]);
 
   // Keyboard shortcuts
@@ -714,73 +1142,85 @@ export function GunRouletteGame() {
       if (e.repeat) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-
       const k = e.key.toLowerCase();
       if (k === "m") {
         toggleMute();
         return;
       }
-      if (k === "r" && phase === "gameover") {
-        startMatch();
+      if (k === "r" && viewPhase === "gameover" && !inMenu) {
+        if (!isOnline || onlineSession?.playerId === onlineRoom?.hostPlayerId) {
+          handleRematch();
+        }
         return;
       }
       if (k === "escape") {
         setRulesOpen(false);
         setPrivatePeekModal(null);
+        setStealModalOpen(false);
         return;
       }
-      if (
-        phase === "playing" &&
-        !players[activePlayer].isBot &&
-        !privatePeekModal &&
-        !rulesOpen
-      ) {
-        if (k === "a") executeShot("rival");
-        else if (k === "s") executeShot("self");
+      if (humanCanAct && !rulesOpen && !inMenu) {
+        if (k === "a") handleShoot("rival");
+        else if (k === "s") handleShoot("self");
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
-    activePlayer,
-    executeShot,
-    phase,
-    players,
-    privatePeekModal,
+    handleRematch,
+    handleShoot,
+    humanCanAct,
+    inMenu,
+    isOnline,
+    onlineRoom?.hostPlayerId,
+    onlineSession?.playerId,
     rulesOpen,
-    startMatch,
     toggleMute,
+    viewPhase,
   ]);
 
-  const counts = useMemo(
-    () => getRemainingCounts(chambers, currentIndex),
-    [chambers, currentIndex]
-  );
+  // Online private intel display keys
+  const onlinePeekKey =
+    isOnline && onlineRoom.myPeek
+      ? `${onlineRoom.round}-${onlineRoom.currentIndex}-${onlineRoom.myPeek}`
+      : "";
+  const showOnlinePeekPill =
+    Boolean(onlinePeekKey) && onlinePeekKey !== dismissedOnlinePeekKey;
 
-  const activeObj = players[activePlayer];
-  const rivalObj = players[activePlayer === 0 ? 1 : 0];
-  const humanCanAct =
-    phase === "playing" && !activeObj.isBot && !privatePeekModal;
+  const onlineWalkieKey =
+    isOnline && onlineRoom.myWalkieIntel
+      ? `${onlineRoom.round}-${onlineRoom.currentIndex}-${onlineRoom.myWalkieIntel.chamberIndex}`
+      : "";
+  const showOnlineWalkiePill =
+    Boolean(onlineWalkieKey) && onlineWalkieKey !== dismissedOnlineWalkieKey;
+
+  const offlineWalkie = !isOnline ? offlineWalkieIntel[bottomPlayer.id] ?? null : null;
 
   const statusLabel =
-    phase === "round_intro"
-      ? `MEMUAT: ${introMeta.live} LIVE · ${introMeta.blank} BLANK`
-      : phase === "resolving"
-        ? isSpinning
+    viewPhase === "round_intro"
+      ? `MEMUAT: ${viewIntroMeta.live} LIVE · ${viewIntroMeta.blank} BLANK`
+      : viewPhase === "resolving"
+        ? viewIsSpinning
           ? "MEMUTAR SILINDER..."
           : "MEMPROSES..."
-        : phase === "gameover"
+        : viewPhase === "gameover"
           ? "PERMAINAN SELESAI"
           : activeObj.isBot
             ? `${activeObj.name.toUpperCase()} BERPIKIR...`
             : `GILIRAN ${activeObj.name.toUpperCase()}`;
 
-  // Top card is always Player 1 in Bot mode, or inactive opponent on top in PvP?
-  // Keeping P0 at bottom & P1 at top feels super stable and clear on one screen!
-  const topPlayer = players[1];
-  const bottomPlayer = players[0];
+  const stealableTargets = getStealablePlayers(viewPlayers, bottomPlayer.id);
 
-  const isBotMode = mode === "bot";
+  const handleCopyCode = async () => {
+    if (!onlineRoom) return;
+    try {
+      await navigator.clipboard.writeText(onlineRoom.code);
+      setCopiedCode(true);
+      schedule(() => setCopiedCode(false), 1600);
+    } catch {
+      // Clipboard blocked
+    }
+  };
 
   return (
     <div
@@ -789,10 +1229,10 @@ export function GunRouletteGame() {
       }`}
     >
       {/* Top Navbar */}
-      <header className="mx-auto flex w-full max-w-4xl items-center justify-between px-4 pt-4 pb-2">
+      <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 pt-4 pb-2">
         <button
           type="button"
-          onClick={returnToLobby}
+          onClick={returnToMenu}
           className="group flex items-center gap-2.5 text-left"
         >
           <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-300 transition group-hover:border-amber-300/70 group-hover:bg-amber-500/20">
@@ -809,15 +1249,15 @@ export function GunRouletteGame() {
         </button>
 
         <div className="flex items-center gap-2">
-          {phase !== "lobby" && (
+          {!inMenu && (
             <button
               type="button"
-              onClick={returnToLobby}
+              onClick={returnToMenu}
               className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-700/80 bg-black/40 px-3 text-xs font-medium text-stone-300 transition hover:border-amber-500/40 hover:text-amber-100"
-              title="Kembali ke lobi"
+              title="Kembali ke menu utama"
             >
               <Home className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Lobi</span>
+              <span className="hidden sm:inline">Menu</span>
             </button>
           )}
           <button
@@ -825,7 +1265,7 @@ export function GunRouletteGame() {
             onClick={() => setRulesOpen(true)}
             className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-700/80 bg-black/40 text-stone-300 transition hover:border-amber-500/40 hover:text-amber-100"
             aria-label="Aturan permainan"
-            title="Cara bermain"
+            title="Cara bermain & daftar alat"
           >
             <HelpCircle className="h-4 w-4" />
           </button>
@@ -847,240 +1287,331 @@ export function GunRouletteGame() {
 
       {/* Main Content */}
       <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center px-4 pb-6 pt-2">
-        {phase === "lobby" ? (
-          <div className="brass-card w-full max-w-xl rounded-3xl p-6 sm:p-8">
-            <div className="flex flex-col items-center text-center">
-              <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.2em] text-amber-200">
-                <Swords className="h-3.5 w-3.5" />
-                Edisi Tabletop Arcade
-              </div>
-              <h2 className="font-display text-3xl font-extrabold tracking-[0.12em] text-amber-100 sm:text-4xl">
-                GUN ROULETTE
-              </h2>
-              <p className="mt-2 max-w-md text-sm text-stone-400">
-                Hitung peluang peluru <span className="text-red-300">LIVE</span> &{" "}
-                <span className="text-sky-300">BLANK</span>, manfaatkan item taktis,
-                dan kalahkan lawan dalam duel silinder enam ruang.
-              </p>
+        {inMenu ? (
+          <MainMenu
+            onStartOffline={startOfflineMatch}
+            onCreateOnline={handleCreateOnline}
+            onJoinOnline={handleJoinOnline}
+            onOpenRules={() => setRulesOpen(true)}
+          />
+        ) : isOnline && onlineRoom.status === "waiting" ? (
+          /* Online Waiting Room */
+          <div className="brass-card w-full max-w-md rounded-3xl p-6 text-center sm:p-8">
+            <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-amber-300">
+              Room Online · Menunggu Pemain
+            </span>
+
+            <div className="mt-4 flex items-center justify-center gap-2 rounded-2xl border border-amber-400/40 bg-black/50 px-5 py-3.5">
+              <span className="font-mono text-3xl font-extrabold tracking-[0.35em] text-amber-200">
+                {onlineRoom.code}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleCopyCode()}
+                className="rounded-lg border border-stone-700 p-2 text-stone-300 transition hover:border-amber-400/60 hover:text-amber-200"
+                title="Salin kode room"
+              >
+                {copiedCode ? (
+                  <Check className="h-4 w-4 text-emerald-300" />
+                ) : (
+                  <Copy className="h-4 w-4" />
+                )}
+              </button>
             </div>
 
-            {/* Mode selector */}
-            <div className="mt-7">
-              <label className="mb-2 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
-                Mode Permainan
-              </label>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setMode("bot")}
-                  className={`flex items-center gap-3 rounded-2xl border p-3.5 text-left transition ${
-                    mode === "bot"
-                      ? "border-amber-400/75 bg-amber-500/12 text-amber-100 shadow-[0_0_24px_rgba(212,162,76,0.14)]"
-                      : "border-stone-800 bg-black/35 text-stone-300 hover:border-stone-600"
-                  }`}
-                >
-                  <Bot className="h-5 w-5 shrink-0 text-amber-300" />
-                  <div>
-                    <div className="text-sm font-semibold">Vs Dealer Bot</div>
-                    <div className="text-[11px] text-stone-400">Duel solo lawan AI</div>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode("pvp")}
-                  className={`flex items-center gap-3 rounded-2xl border p-3.5 text-left transition ${
-                    mode === "pvp"
-                      ? "border-amber-400/75 bg-amber-500/12 text-amber-100 shadow-[0_0_24px_rgba(212,162,76,0.14)]"
-                      : "border-stone-800 bg-black/35 text-stone-300 hover:border-stone-600"
-                  }`}
-                >
-                  <Users className="h-5 w-5 shrink-0 text-amber-300" />
-                  <div>
-                    <div className="text-sm font-semibold">2-Player Lokal</div>
-                    <div className="text-[11px] text-stone-400">Pass & play 1 layar</div>
-                  </div>
-                </button>
-              </div>
-            </div>
+            <p className="mt-2 font-mono text-[11px] text-stone-400">
+              {onlineRoom.players.length}/{onlineRoom.maxPlayers} Pemain ·{" "}
+              {onlineRoom.maxHp} HP Awal
+              {onlineRoom.maxPlayers >= 3 ? " · Termasuk Tuas" : ""}
+            </p>
 
-            {/* Difficulty selector */}
-            {mode === "bot" && (
-              <div className="mt-5">
-                <label className="mb-2 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
-                  Level AI Dealer
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(["rookie", "sharp", "high_roller"] as Difficulty[]).map(
-                    (lvl) => (
-                      <button
-                        key={lvl}
-                        type="button"
-                        onClick={() => setDifficulty(lvl)}
-                        className={`rounded-xl border px-3 py-2.5 text-center transition ${
-                          difficulty === lvl
-                            ? "border-amber-400/75 bg-amber-500/12 text-amber-100"
-                            : "border-stone-800 bg-black/35 text-stone-400 hover:border-stone-600 hover:text-stone-200"
-                        }`}
-                      >
-                        <div className="text-xs font-semibold">
-                          {DIFFICULTY_META[lvl].label}
-                        </div>
-                        <div className="mt-0.5 text-[10px] opacity-75">
-                          {DIFFICULTY_META[lvl].desc}
-                        </div>
-                      </button>
-                    )
+            <div className="mt-5 space-y-2 text-left">
+              {onlineRoom.players.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between rounded-xl border border-stone-800 bg-black/40 px-3.5 py-2.5"
+                >
+                  <div className="flex items-center gap-2">
+                    <User className="h-4 w-4 text-amber-300" />
+                    <span className="text-sm font-semibold text-stone-100">
+                      {p.name}
+                    </span>
+                    {p.id === onlineSession?.playerId && (
+                      <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] text-amber-200">
+                        Kamu
+                      </span>
+                    )}
+                  </div>
+                  {p.id === onlineRoom.hostPlayerId && (
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-amber-300">
+                      Host
+                    </span>
                   )}
                 </div>
+              ))}
+            </div>
+
+            {onlineError && (
+              <div className="mt-3 rounded-xl border border-red-500/40 bg-red-950/50 px-3 py-2 text-xs text-red-200">
+                {onlineError}
               </div>
             )}
 
-            {/* HP selector */}
-            <div className="mt-5">
-              <label className="mb-2 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
-                Panjang Duel (HP Awal)
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                {HP_OPTIONS.map((hp) => (
-                  <button
-                    key={hp}
-                    type="button"
-                    onClick={() => setStartingHp(hp)}
-                    className={`rounded-xl border px-3 py-2 font-mono text-xs font-semibold transition ${
-                      startingHp === hp
-                        ? "border-amber-400/75 bg-amber-500/12 text-amber-100"
-                        : "border-stone-800 bg-black/35 text-stone-400 hover:border-stone-600 hover:text-stone-200"
-                    }`}
-                  >
-                    {hp} HP {hp === 3 ? "· Cepat" : hp === 4 ? "· Standar" : "· Panjang"}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={startMatch}
-              className="mt-7 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 px-6 py-3.5 font-display text-sm font-bold tracking-[0.18em] text-stone-950 shadow-[0_10px_30px_rgba(212,162,76,0.32)] transition hover:brightness-110 active:scale-[0.99]"
-            >
-              <Crosshair className="h-4 w-4" />
-              MULAI DUEL
-            </button>
+            {onlineSession?.playerId === onlineRoom.hostPlayerId ? (
+              <button
+                type="button"
+                disabled={onlineRoom.players.length < 2}
+                onClick={() => void handleStartOnlineMatch()}
+                className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 px-6 py-3.5 font-display text-sm font-bold tracking-[0.16em] text-stone-950 shadow-[0_10px_28px_rgba(212,162,76,0.3)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Crosshair className="h-4 w-4" />
+                {onlineRoom.players.length < 2
+                  ? "Menunggu Pemain ke-2..."
+                  : "MULAI DUEL"}
+              </button>
+            ) : (
+              <p className="mt-6 font-mono text-xs text-stone-400">
+                Menunggu Host memulai permainan...
+              </p>
+            )}
           </div>
         ) : (
-          <div className="flex w-full max-w-2xl flex-col gap-3">
-            {/* Shell Counter Tray */}
-            <ShellTray
-              round={round}
-              liveRemaining={counts.live}
-              blankRemaining={counts.blank}
-              livePct={counts.livePct}
-              spentShells={spentShells}
-              showOddsHint={showOddsHint}
-              onToggleOddsHint={() => setShowOddsHint((v) => !v)}
-            />
-
-            {/* Top Player Card (Bot or Player 2) */}
-            <section
-              className={`brass-card rounded-2xl p-3.5 transition-all duration-200 ${
-                activePlayer === 1 && phase !== "gameover"
-                  ? "border-amber-400/70 shadow-[0_0_28px_rgba(212,162,76,0.2)]"
-                  : "border-stone-800/80 opacity-90"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className={`flex h-9 w-9 items-center justify-center rounded-xl border ${
-                      activePlayer === 1
-                        ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
-                        : "border-stone-700 bg-black/40 text-stone-400"
-                    }`}
-                  >
-                    {topPlayer.isBot ? (
-                      <Bot className="h-4 w-4" />
-                    ) : (
-                      <User className="h-4 w-4" />
-                    )}
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-stone-100">
-                        {topPlayer.name}
-                      </span>
-                      {topPlayer.skipped && (
-                        <span className="rounded bg-orange-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-orange-300 uppercase">
-                          Jam
-                        </span>
-                      )}
-                      {activePlayer === 1 && overcharge && (
-                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-amber-200">
-                          <Zap className="h-2.5 w-2.5" /> 2×
-                        </span>
-                      )}
-                    </div>
-                    <HpPips
-                      hp={topPlayer.hp}
-                      maxHp={topPlayer.maxHp}
-                      isCurrent={activePlayer === 1}
-                    />
-                  </div>
-                </div>
-                <span className="font-mono text-xs text-stone-400">
-                  {topPlayer.hp}/{topPlayer.maxHp} HP
-                </span>
-              </div>
-
-              {/* Show top player's items (clickable if human PvP turn, read-only if Bot) */}
-              <div className="mt-2.5">
-                <ItemRack
-                  items={topPlayer.items}
-                  canAct={!isBotMode && activePlayer === 1 && humanCanAct}
-                  onUseItem={useItem}
-                  isItemDisabled={(item) =>
-                    isItemDisabledFor(topPlayer, bottomPlayer, item)
-                  }
+          /* Active Game Table (2-4 Players) */
+          <div className="flex w-full max-w-3xl flex-col gap-3">
+            {/* Shell Counter Tray + Online Room Badge */}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="flex-1">
+                <ShellTray
+                  round={viewRound}
+                  liveRemaining={viewRemaining.live}
+                  blankRemaining={viewRemaining.blank}
+                  livePct={viewRemaining.livePct}
+                  spentShells={viewSpentShells}
+                  showOddsHint={showOddsHint}
+                  onToggleOddsHint={() => setShowOddsHint((v) => !v)}
                 />
               </div>
-            </section>
+              {isOnline && (
+                <div className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/30 bg-black/45 px-3 py-2 font-mono text-[11px] text-amber-200">
+                  <span>ROOM {onlineRoom.code}</span>
+                </div>
+              )}
+            </div>
+
+            {onlineError && (
+              <div className="rounded-xl border border-red-500/40 bg-red-950/60 px-3 py-1.5 text-center text-xs text-red-200">
+                {onlineError}
+              </div>
+            )}
+
+            {/* Opponents Grid (1 card for 2P, 2-3 cards for 3-4P) */}
+            <div
+              className={`grid gap-2.5 ${
+                topPlayers.length === 1
+                  ? "grid-cols-1"
+                  : topPlayers.length === 2
+                    ? "grid-cols-1 sm:grid-cols-2"
+                    : "grid-cols-1 sm:grid-cols-3"
+              }`}
+            >
+              {topPlayers.map((opp) => {
+                const isTurn = viewActiveId === opp.id && viewPhase !== "gameover";
+                const isTargeted =
+                  aliveRivalsOfActive.length > 1 &&
+                  effectiveTargetId === opp.id &&
+                  !opp.eliminated &&
+                  opp.hp > 0;
+                const canSelectAsTarget =
+                  humanCanAct &&
+                  !opp.eliminated &&
+                  opp.hp > 0 &&
+                  opp.id !== activeObj.id;
+
+                return (
+                  <section
+                    key={opp.id}
+                    onClick={() => {
+                      if (canSelectAsTarget) setSelectedTargetId(opp.id);
+                    }}
+                    className={`brass-card rounded-2xl p-3 transition-all duration-200 ${
+                      opp.eliminated || opp.hp <= 0
+                        ? "border-stone-900 opacity-40 grayscale"
+                        : isTurn
+                          ? "border-amber-400/75 shadow-[0_0_24px_rgba(212,162,76,0.2)]"
+                          : isTargeted
+                            ? "border-red-400/75 shadow-[0_0_20px_rgba(229,72,58,0.18)]"
+                            : "border-stone-800/80 opacity-90"
+                    } ${canSelectAsTarget ? "cursor-pointer hover:border-red-400/60" : ""}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <div
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${
+                            isTurn
+                              ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
+                              : isTargeted
+                                ? "border-red-400/60 bg-red-500/15 text-red-200"
+                                : "border-stone-700 bg-black/40 text-stone-400"
+                          }`}
+                        >
+                          {opp.isBot ? (
+                            <Bot className="h-4 w-4" />
+                          ) : (
+                            <User className="h-4 w-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-xs font-bold text-stone-100 sm:text-sm">
+                              {opp.name}
+                            </span>
+                            {opp.eliminated || opp.hp <= 0 ? (
+                              <span className="rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[9px] text-stone-400 uppercase">
+                                KO
+                              </span>
+                            ) : null}
+                            {opp.skipped && (
+                              <span className="rounded bg-orange-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-orange-300 uppercase">
+                                Skip
+                              </span>
+                            )}
+                            {isTargeted && (
+                              <span className="rounded bg-red-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-red-200 uppercase">
+                                Target
+                              </span>
+                            )}
+                            {isTurn && viewOvercharge && (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-amber-200">
+                                <Zap className="h-2.5 w-2.5" /> 2×
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1">
+                            <HpPips
+                              hp={opp.hp}
+                              maxHp={opp.maxHp}
+                              isCurrent={isTurn}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-mono text-[11px] text-stone-400">
+                        {opp.hp}/{opp.maxHp}
+                      </span>
+                    </div>
+
+                    <div className="mt-2">
+                      <ItemRack
+                        items={opp.items}
+                        canAct={false}
+                        onUseItem={() => {}}
+                        isItemDisabled={() => true}
+                        compact={topPlayers.length >= 2}
+                      />
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
 
             {/* Center Stage: Revolver Cylinder */}
-            <div className="relative flex flex-col items-center justify-center py-1">
-              {callout && (
+            <div className="relative flex flex-col items-center justify-center py-0.5">
+              {viewCallout && (
                 <div
-                  key={callout.nonce}
+                  key={viewCallout.nonce}
                   className={`animate-float-up pointer-events-none absolute top-0 z-40 rounded-full border px-4 py-1.5 font-mono text-xs font-bold tracking-widest uppercase shadow-lg backdrop-blur ${
-                    callout.tone === "live"
+                    viewCallout.tone === "live"
                       ? "border-red-400/70 bg-red-950/90 text-red-200"
-                      : callout.tone === "blank"
+                      : viewCallout.tone === "blank"
                         ? "border-sky-300/70 bg-sky-950/90 text-sky-200"
-                        : callout.tone === "warn"
+                        : viewCallout.tone === "warn"
                           ? "border-orange-300/70 bg-orange-950/90 text-orange-200"
                           : "border-amber-300/70 bg-amber-950/90 text-amber-200"
                   }`}
                 >
-                  {callout.text}
+                  {viewCallout.text}
                 </div>
               )}
 
               <RevolverCylinder
-                chambers={chambers}
-                currentIndex={currentIndex}
-                rotationDeg={rotationDeg}
-                isSpinning={isSpinning}
-                revealAll={phase === "round_intro" && !isSpinning}
+                chambers={viewChambers}
+                currentIndex={viewCurrentIndex}
+                rotationDeg={viewRotationDeg}
+                isSpinning={viewIsSpinning}
+                revealAll={viewPhase === "round_intro" && !viewIsSpinning}
                 peekedShell={
-                  !activeObj.isBot && mode === "bot" ? peekedShell : null
+                  !isOnline && mode === "bot" && !activeObj.isBot
+                    ? peekedShell
+                    : showOnlinePeekPill && onlineRoom
+                      ? onlineRoom.myPeek
+                      : null
                 }
-                overcharge={overcharge}
-                shotVisual={shotVisual}
+                overcharge={viewOvercharge}
+                shotVisual={viewShotVisual}
                 statusLabel={statusLabel}
               />
 
-              {phase === "round_intro" && !isSpinning && (
+              {/* Private Intel Pills (Walkie Talkie / Online Magnifier) */}
+              {(offlineWalkie || showOnlineWalkiePill || showOnlinePeekPill) && (
+                <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                  {showOnlinePeekPill && onlineRoom?.myPeek && (
+                    <button
+                      type="button"
+                      onClick={() => setDismissedOnlinePeekKey(onlinePeekKey)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] font-semibold ${
+                        onlineRoom.myPeek === "live"
+                          ? "border-red-400/60 bg-red-950/75 text-red-200"
+                          : "border-sky-300/60 bg-sky-950/75 text-sky-200"
+                      }`}
+                    >
+                      <span>
+                        Kaca Pembesar: {onlineRoom.myPeek.toUpperCase()}
+                      </span>
+                      <span className="opacity-60">×</span>
+                    </button>
+                  )}
+
+                  {offlineWalkie && (
+                    <div
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] font-semibold ${
+                        offlineWalkie.shell === "live"
+                          ? "border-red-400/60 bg-red-950/75 text-red-200"
+                          : "border-sky-300/60 bg-sky-950/75 text-sky-200"
+                      }`}
+                    >
+                      <Radio className="h-3.5 w-3.5" />
+                      <span>
+                        Slot ke-{offlineWalkie.relativeSlot}:{" "}
+                        {offlineWalkie.shell.toUpperCase()}
+                      </span>
+                    </div>
+                  )}
+
+                  {showOnlineWalkiePill && onlineRoom?.myWalkieIntel && (
+                    <button
+                      type="button"
+                      onClick={() => setDismissedOnlineWalkieKey(onlineWalkieKey)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] font-semibold ${
+                        onlineRoom.myWalkieIntel.shell === "live"
+                          ? "border-red-400/60 bg-red-950/75 text-red-200"
+                          : "border-sky-300/60 bg-sky-950/75 text-sky-200"
+                      }`}
+                    >
+                      <Radio className="h-3.5 w-3.5" />
+                      <span>
+                        Slot ke-{onlineRoom.myWalkieIntel.relativeSlot}:{" "}
+                        {onlineRoom.myWalkieIntel.shell.toUpperCase()}
+                      </span>
+                      <span className="opacity-60">×</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {viewPhase === "round_intro" && !viewIsSpinning && (
                 <button
                   type="button"
-                  onClick={skipIntroAndSpin}
+                  onClick={handleSkipIntro}
                   className="mt-2 rounded-full border border-amber-400/50 bg-amber-500/15 px-4 py-1 font-mono text-[11px] font-semibold tracking-wider text-amber-200 uppercase transition hover:bg-amber-500/25"
                 >
                   Putar & Mulai →
@@ -1088,12 +1619,35 @@ export function GunRouletteGame() {
               )}
             </div>
 
-            {/* Action Buttons (Always clearly target active player!) */}
+            {/* Target selector pills for 3-4 players */}
+            {aliveRivalsOfActive.length > 1 && humanCanAct && (
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <span className="font-mono text-[10px] uppercase tracking-widest text-stone-500">
+                  Target:
+                </span>
+                {aliveRivalsOfActive.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setSelectedTargetId(r.id)}
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                      effectiveTargetId === r.id
+                        ? "border-red-400 bg-red-500/20 text-red-100"
+                        : "border-stone-700 bg-black/40 text-stone-400 hover:border-red-500/40 hover:text-stone-200"
+                    }`}
+                  >
+                    {r.name}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Action Buttons */}
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
                 disabled={!humanCanAct}
-                onClick={() => executeShot("rival")}
+                onClick={() => handleShoot("rival")}
                 className={`group flex flex-col items-center justify-center rounded-2xl border px-4 py-3.5 transition duration-150 ${
                   humanCanAct
                     ? "cursor-pointer border-red-500/60 bg-gradient-to-b from-red-900/55 to-red-950/75 text-red-100 shadow-[0_10px_28px_rgba(229,72,58,0.2)] hover:-translate-y-0.5 hover:border-red-400 hover:brightness-110 active:translate-y-0"
@@ -1105,14 +1659,14 @@ export function GunRouletteGame() {
                   <span>TEMBAK LAWAN</span>
                 </div>
                 <span className="mt-1 font-mono text-[10px] tracking-wider opacity-80">
-                  Target: {humanCanAct ? rivalObj.name : "—"} · [A]
+                  Target: {humanCanAct && effectiveTargetObj ? effectiveTargetObj.name : "—"} · [A]
                 </span>
               </button>
 
               <button
                 type="button"
                 disabled={!humanCanAct}
-                onClick={() => executeShot("self")}
+                onClick={() => handleShoot("self")}
                 className={`group flex flex-col items-center justify-center rounded-2xl border px-4 py-3.5 transition duration-150 ${
                   humanCanAct
                     ? "cursor-pointer border-sky-400/55 bg-gradient-to-b from-sky-900/45 to-slate-950/75 text-sky-100 shadow-[0_10px_28px_rgba(94,165,201,0.18)] hover:-translate-y-0.5 hover:border-sky-300 hover:brightness-110 active:translate-y-0"
@@ -1129,11 +1683,11 @@ export function GunRouletteGame() {
               </button>
             </div>
 
-            {/* Bottom Player Card (You / Player 1) */}
+            {/* Bottom Active/Self Player Card */}
             <section
               className={`brass-card rounded-2xl p-3.5 transition-all duration-200 ${
-                activePlayer === 0 && phase !== "gameover"
-                  ? "border-amber-400/70 shadow-[0_0_28px_rgba(212,162,76,0.2)]"
+                viewActiveId === bottomPlayer.id && viewPhase !== "gameover"
+                  ? "border-amber-400/75 shadow-[0_0_28px_rgba(212,162,76,0.2)]"
                   : "border-stone-800/80 opacity-90"
               }`}
             >
@@ -1141,7 +1695,7 @@ export function GunRouletteGame() {
                 <div className="flex items-center gap-2.5">
                   <div
                     className={`flex h-9 w-9 items-center justify-center rounded-xl border ${
-                      activePlayer === 0
+                      viewActiveId === bottomPlayer.id
                         ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
                         : "border-stone-700 bg-black/40 text-stone-400"
                     }`}
@@ -1149,26 +1703,38 @@ export function GunRouletteGame() {
                     <User className="h-4 w-4" />
                   </div>
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-bold text-stone-100">
                         {bottomPlayer.name}
                       </span>
-                      {bottomPlayer.skipped && (
-                        <span className="rounded bg-orange-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-orange-300 uppercase">
-                          Jam
+                      {mode === "pvp" && (
+                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] text-amber-200 uppercase">
+                          Aktif
                         </span>
                       )}
-                      {activePlayer === 0 && overcharge && (
+                      {isOnline && (
+                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] text-amber-200 uppercase">
+                          Kamu
+                        </span>
+                      )}
+                      {bottomPlayer.skipped && (
+                        <span className="rounded bg-orange-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-orange-300 uppercase">
+                          Skip
+                        </span>
+                      )}
+                      {viewActiveId === bottomPlayer.id && viewOvercharge && (
                         <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-amber-200">
                           <Zap className="h-2.5 w-2.5" /> 2×
                         </span>
                       )}
                     </div>
-                    <HpPips
-                      hp={bottomPlayer.hp}
-                      maxHp={bottomPlayer.maxHp}
-                      isCurrent={activePlayer === 0}
-                    />
+                    <div className="mt-1">
+                      <HpPips
+                        hp={bottomPlayer.hp}
+                        maxHp={bottomPlayer.maxHp}
+                        isCurrent={viewActiveId === bottomPlayer.id}
+                      />
+                    </div>
                   </div>
                 </div>
                 <span className="font-mono text-xs text-stone-400">
@@ -1179,23 +1745,29 @@ export function GunRouletteGame() {
               <div className="mt-2.5">
                 <ItemRack
                   items={bottomPlayer.items}
-                  canAct={activePlayer === 0 && humanCanAct}
-                  onUseItem={useItem}
+                  canAct={humanCanAct && bottomPlayer.id === viewActiveId}
+                  onUseItem={handleUseItem}
                   isItemDisabled={(item) =>
-                    isItemDisabledFor(bottomPlayer, topPlayer, item)
+                    isItemDisabledForPlayer({
+                      item,
+                      actor: bottomPlayer,
+                      players: viewPlayers,
+                      overcharge: viewOvercharge,
+                      remainingTotal: viewRemaining.total,
+                    })
                   }
                 />
               </div>
             </section>
 
             {/* Compact Tabletop Log */}
-            {logs.length > 0 && (
+            {viewLogs.length > 0 && (
               <div className="rounded-2xl border border-stone-800/80 bg-black/35 px-3.5 py-2.5">
                 <div className="mb-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-stone-500">
                   Catatan Meja
                 </div>
                 <ul className="space-y-1 text-xs">
-                  {logs.slice(0, 4).map((entry) => (
+                  {viewLogs.slice(0, 4).map((entry) => (
                     <li
                       key={entry.id}
                       className="flex items-baseline gap-2 leading-snug text-stone-300"
@@ -1228,15 +1800,28 @@ export function GunRouletteGame() {
         )}
       </main>
 
-      {/* Private Peek Modal for 2-Player Pass & Play */}
+      {/* Steal Item Modal (Sarung Tangan) */}
+      <StealItemModal
+        open={stealModalOpen}
+        targets={stealableTargets}
+        onPick={handleStealPick}
+        onClose={() => setStealModalOpen(false)}
+      />
+
+      {/* Private Peek Modal for 2-4P Pass & Play */}
       {privatePeekModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="brass-card flex w-full max-w-xs flex-col items-center rounded-2xl p-6 text-center">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={privatePeekModal.title}
+            className="brass-card flex w-full max-w-xs flex-col items-center rounded-2xl p-6 text-center"
+          >
             <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-amber-300">
               Rahasia · {privatePeekModal.playerName}
             </span>
             <h3 className="mt-2 text-sm text-stone-300">
-              Isi slot berikutnya adalah:
+              {privatePeekModal.subtitle ?? "Isi peluru saat ini adalah:"}
             </h3>
             <div
               className={`my-4 flex h-20 w-20 items-center justify-center rounded-full border-2 font-display text-lg font-extrabold tracking-wider shadow-lg ${
@@ -1259,25 +1844,31 @@ export function GunRouletteGame() {
       )}
 
       {/* Game Over Modal */}
-      {phase === "gameover" && winnerId !== null && (
+      {viewPhase === "gameover" && viewWinnerId !== null && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-4 backdrop-blur-sm">
-          <div className="brass-card w-full max-w-md rounded-3xl p-6 text-center">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Hasil Permainan"
+            className="brass-card w-full max-w-lg rounded-3xl p-6 text-center"
+          >
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-400/50 bg-amber-500/15 text-amber-300">
               <Trophy className="h-7 w-7" />
             </div>
             <h2 className="mt-3 font-display text-2xl font-extrabold tracking-wider text-amber-100">
-              {players[winnerId].name} Menang!
+              {viewPlayers.find((p) => p.id === viewWinnerId)?.name ?? "Pemain"}{" "}
+              Menang!
             </h2>
             <p className="mt-1 font-mono text-xs uppercase tracking-widest text-stone-400">
-              Selesai di Ronde {round}
+              Selesai di Ronde {viewRound}
             </p>
 
-            <div className="mt-5 grid grid-cols-2 gap-3 text-left">
-              {players.map((p) => (
+            <div className="mt-5 grid grid-cols-2 gap-2.5 text-left">
+              {viewPlayers.map((p) => (
                 <div
                   key={p.id}
                   className={`rounded-2xl border p-3 ${
-                    p.id === winnerId
+                    p.id === viewWinnerId
                       ? "border-amber-400/45 bg-amber-500/10"
                       : "border-stone-800 bg-black/35"
                   }`}
@@ -1299,9 +1890,15 @@ export function GunRouletteGame() {
                       <span className="text-sky-300">{p.stats.blanksSurvived}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span>Item Dipakai</span>
+                      <span>Alat Dipakai</span>
                       <span className="text-amber-200">{p.stats.itemsUsed}</span>
                     </div>
+                    {p.stats.itemsStolen > 0 && (
+                      <div className="flex justify-between">
+                        <span>Diambil</span>
+                        <span className="text-fuchsia-300">{p.stats.itemsStolen}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
@@ -1310,20 +1907,22 @@ export function GunRouletteGame() {
             <div className="mt-6 flex gap-2.5">
               <button
                 type="button"
-                onClick={returnToLobby}
+                onClick={returnToMenu}
                 className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-stone-700 bg-black/40 px-4 py-3 text-xs font-semibold text-stone-200 transition hover:border-amber-500/45"
               >
                 <Home className="h-4 w-4" />
-                Lobi
+                Menu Utama
               </button>
-              <button
-                type="button"
-                onClick={startMatch}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 px-4 py-3 text-xs font-bold text-stone-950 transition hover:brightness-110"
-              >
-                <RotateCcw className="h-4 w-4" />
-                Rematch [R]
-              </button>
+              {(!isOnline || onlineSession?.playerId === onlineRoom?.hostPlayerId) && (
+                <button
+                  type="button"
+                  onClick={handleRematch}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 px-4 py-3 text-xs font-bold text-stone-950 transition hover:brightness-110"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Rematch [R]
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1331,10 +1930,9 @@ export function GunRouletteGame() {
 
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
 
-      {/* Subtle footer tip */}
-      {phase !== "lobby" && (
+      {!inMenu && (
         <footer className="pb-3 text-center font-mono text-[10px] tracking-widest text-stone-600 uppercase">
-          A = Tembak Lawan · S = Uji Diri · M = Suara · ? = Aturan
+          A = Tembak Lawan · S = Uji Diri · M = Suara · ? = Aturan & Alat
         </footer>
       )}
     </div>
