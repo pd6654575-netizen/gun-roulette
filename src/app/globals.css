@@ -24,11 +24,21 @@ body {
   color: #f4eee4;
   font-family: var(--font-sans);
   overflow-x: hidden;
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  touch-action: manipulation;
 }
 
 .table-surface {
   background:
     radial-gradient(ellipse 75% 55% at 50% 42%, #261f19 0%, #15120f 55%, #0a0807 100%);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 .felt-grid {

@@ -17,6 +17,10 @@ Game duel probabilitas silinder revolver bergaya **tabletop arcade** untuk **2�
   - **Server Authoritative** — urutan peluru & intel rahasia (*Kaca Pembesar* / *Walkie Talkie*) tidak pernah bocor ke pemain lain
 - **2–6 Player Lokal (Pass & Play)** dalam 1 layar dengan nama kustom.
 - **8 Slot Alat Simetris** (`4` sisi kiri `1–4` & `4` sisi kanan `5–8`).
+- **Mobile PWA (Android & iOS)**:
+  - Manifest (`manifest.webmanifest`), ikon PNG `192×192`, `512×512`, `maskable`, & `apple-touch-icon` `180×180`
+  - Service Worker (`public/sw.js`) dengan halaman fallback offline (`public/offline.html`) — `/api/**` tetap *network-only* agar multiplayer real-time tidak pernah ter-cache
+  - Banner ajakan **Install / Tambah ke Layar Utama** otomatis untuk Android Chrome & iOS Safari, safe-area inset notch, dan `overscroll-behavior-y: none`
 - **Efek Suara Web Audio**: bunyi tembakan peluru asli (`live`), bunyi peluru kosong (`blank`), bunyi mengeluarkan peluru asli/kosong via Minum Soda (`ejectLive` / `ejectBlank`), klik UI mekanis, dan konfirmasi mulai.
 
 > **Catatan Backend Online:** Store room berjalan *in-memory* pada server Node.js Next.js (langsung jalan di lokal, LAN Wi-Fi, atau 1 VPS Node.js tanpa setup database). Untuk deployment serverless multi-instance, hubungkan ke Redis atau database eksternal.
