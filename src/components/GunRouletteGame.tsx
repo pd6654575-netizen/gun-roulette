@@ -208,8 +208,22 @@ export function GunRouletteGame() {
     setMuted((prev) => {
       const next = !prev;
       sound.setMuted(next);
+      if (!next) sound.click();
       return next;
     });
+  }, []);
+
+  // Global tactile click SFX for every enabled button without custom SFX
+  useEffect(() => {
+    const onPointerClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const btn = target?.closest("button");
+      if (!btn || btn.disabled) return;
+      if (btn.dataset.sfx === "custom") return;
+      sound.click();
+    };
+    document.addEventListener("click", onPointerClick);
+    return () => document.removeEventListener("click", onPointerClick);
   }, []);
 
   // Offline round loader
@@ -497,8 +511,10 @@ export function GunRouletteGame() {
             schedule(() => setShaking(false), 450);
           } else if (snap.lastShot.kind === "blank") {
             sound.blank();
+          } else if (snap.lastShot.kind === "eject_live") {
+            sound.ejectLive();
           } else {
-            sound.soda();
+            sound.ejectBlank();
           }
         }
         setOnlineRoom(snap);
@@ -829,7 +845,8 @@ export function GunRouletteGame() {
       } else if (item === "soda") {
         const popped = chambers[currentIndex];
         if (popped !== "live" && popped !== "blank") return;
-        sound.soda();
+        if (popped === "live") sound.ejectLive();
+        else sound.ejectBlank();
         setPhase("resolving");
         setPeekedShell(null);
         setPrivatePeekModal(null);
@@ -1272,6 +1289,7 @@ export function GunRouletteGame() {
           </button>
           <button
             type="button"
+            data-sfx="custom"
             onClick={toggleMute}
             className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-700/80 bg-black/40 text-stone-300 transition hover:border-amber-500/40 hover:text-amber-100"
             aria-label={muted ? "Aktifkan suara" : "Matikan suara"}
@@ -1647,6 +1665,7 @@ export function GunRouletteGame() {
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
+                data-sfx="custom"
                 disabled={!humanCanAct}
                 onClick={() => handleShoot("rival")}
                 className={`group flex flex-col items-center justify-center rounded-2xl border px-4 py-3.5 transition duration-150 ${
@@ -1666,6 +1685,7 @@ export function GunRouletteGame() {
 
               <button
                 type="button"
+                data-sfx="custom"
                 disabled={!humanCanAct}
                 onClick={() => handleShoot("self")}
                 className={`group flex flex-col items-center justify-center rounded-2xl border px-4 py-3.5 transition duration-150 ${

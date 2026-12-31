@@ -42,22 +42,32 @@ class SoundEngine {
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
     if (endFreq !== freq) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+      osc.frequency.exponentialRampToValueAtTime(
+        Math.max(20, endFreq),
+        now + duration
+      );
     }
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.008);
+    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.006);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + duration + 0.02);
+    osc.stop(now + duration + 0.025);
   }
 
-  private playNoise(duration: number, filterFreq: number, gainPeak = 0.25, delay = 0) {
+  private playNoise(
+    duration: number,
+    filterFreq: number,
+    gainPeak = 0.25,
+    delay = 0,
+    filterType: BiquadFilterType = "lowpass",
+    q = 0.9
+  ) {
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime + delay;
-    const sampleCount = Math.floor(ctx.sampleRate * duration);
+    const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * duration));
     const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < sampleCount; i++) {
@@ -67,25 +77,42 @@ class SoundEngine {
     source.buffer = buffer;
 
     const filter = ctx.createBiquadFilter();
-    filter.type = "lowpass";
+    filter.type = filterType;
     filter.frequency.setValueAtTime(filterFreq, now);
-    filter.frequency.exponentialRampToValueAtTime(120, now + duration);
+    filter.Q.setValueAtTime(q, now);
+    if (filterType === "lowpass") {
+      filter.frequency.exponentialRampToValueAtTime(110, now + duration);
+    }
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(gainPeak, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     source.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
     source.start(now);
-    source.stop(now + duration + 0.02);
+    source.stop(now + duration + 0.025);
+  }
+
+  /** Crisp tactile mechanical click for UI buttons */
+  public click() {
+    this.playTone(760, 260, 0.032, "triangle", 0.085, 0);
+    this.playNoise(0.018, 2800, 0.04, 0, "bandpass", 1.8);
+  }
+
+  /** Punchier confirmation sound for Play / Start Duel */
+  public start() {
+    this.playTone(320, 180, 0.045, "square", 0.06, 0);
+    this.playTone(523.25, 523.25, 0.1, "triangle", 0.09, 0.04);
+    this.playTone(783.99, 783.99, 0.16, "triangle", 0.09, 0.1);
   }
 
   public spin() {
     for (let i = 0; i < 7; i++) {
       const delay = i * 0.06 + i * i * 0.007;
-      this.playTone(900 - i * 45, 320, 0.035, "square", 0.045, delay);
+      this.playTone(900 - i * 45, 320, 0.035, "square", 0.048, delay);
     }
   }
 
@@ -94,23 +121,62 @@ class SoundEngine {
     this.playTone(420, 210, 0.055, "square", 0.07, 0.09);
   }
 
+  /** Dry hammer click + hollow chamber resonance when firing a BLANK shell */
   public blank() {
-    this.playTone(1450, 420, 0.045, "square", 0.09, 0);
-    this.playNoise(0.09, 2400, 0.06, 0.01);
+    this.playTone(2050, 560, 0.035, "square", 0.095, 0);
+    this.playTone(510, 290, 0.055, "triangle", 0.08, 0.01);
+    this.playNoise(0.075, 2200, 0.065, 0.008, "bandpass", 1.6);
   }
 
+  /** Layered gunshot boom + echo tail + brass casing drop when firing a LIVE shell */
   public live(overcharged = false) {
-    const boomScale = overcharged ? 1.25 : 1;
-    this.playNoise(overcharged ? 0.52 : 0.38, overcharged ? 3200 : 2500, 0.36 * boomScale, 0);
-    this.playTone(170, 34, overcharged ? 0.36 : 0.25, "sawtooth", 0.22 * boomScale, 0);
-    this.playTone(90, 28, overcharged ? 0.48 : 0.32, "sine", 0.28 * boomScale, 0.01);
+    const scale = overcharged ? 1.2 : 1;
+    // Initial crack
+    this.playNoise(0.045, 4800, 0.28 * scale, 0, "highpass", 0.7);
+    // Main gunpowder boom
+    this.playNoise(
+      overcharged ? 0.56 : 0.42,
+      overcharged ? 3200 : 2500,
+      0.34 * scale,
+      0.004,
+      "lowpass"
+    );
+    // Low punch + sub thump
+    this.playTone(175, 32, overcharged ? 0.36 : 0.26, "sawtooth", 0.19 * scale, 0);
+    this.playTone(105, 26, overcharged ? 0.48 : 0.34, "sine", 0.26 * scale, 0.008);
+    // Subtle room echo
+    this.playNoise(0.28, 950, 0.08 * scale, 0.11, "lowpass");
+    // Brass shell casing clink after shot
+    this.playTone(2150, 1720, 0.045, "sine", 0.045, 0.26);
+    this.playTone(2480, 1980, 0.038, "sine", 0.032, 0.34);
+  }
+
+  /** Fizz + heavy brass rack & deep shell drop when ejecting a LIVE shell (Minum Soda) */
+  public ejectLive() {
+    // Soda fizz pop
+    this.playNoise(0.11, 4400, 0.11, 0, "bandpass", 1.2);
+    // Pump rack clack
+    this.playTone(300, 135, 0.065, "square", 0.085, 0.05);
+    // Heavy live brass shell thump & ring
+    this.playTone(190, 88, 0.11, "triangle", 0.14, 0.13);
+    this.playTone(980, 760, 0.085, "sine", 0.075, 0.13);
+    this.playTone(1460, 1180, 0.07, "sine", 0.055, 0.23);
+  }
+
+  /** Fizz + light hollow click & bright rattle when ejecting a BLANK shell (Minum Soda) */
+  public ejectBlank() {
+    // Soda fizz pop
+    this.playNoise(0.11, 4600, 0.1, 0, "bandpass", 1.3);
+    // Light hollow rack click
+    this.playTone(540, 310, 0.045, "triangle", 0.075, 0.05);
+    // Bright hollow shell bounce
+    this.playTone(1820, 1350, 0.05, "sine", 0.065, 0.13);
+    this.playTone(2260, 1740, 0.04, "sine", 0.045, 0.2);
+    this.playTone(1940, 1520, 0.032, "sine", 0.03, 0.26);
   }
 
   public soda() {
-    // Fizzy pop + metallic shell clink
-    this.playNoise(0.14, 4200, 0.14, 0);
-    this.playTone(1200, 620, 0.05, "triangle", 0.08, 0.06);
-    this.playTone(1950, 1450, 0.08, "sine", 0.06, 0.14);
+    this.ejectBlank();
   }
 
   public peek() {
@@ -119,9 +185,8 @@ class SoundEngine {
   }
 
   public walkie() {
-    // Short radio chirp
     this.playTone(1180, 1520, 0.06, "square", 0.06, 0);
-    this.playNoise(0.08, 3600, 0.05, 0.06);
+    this.playNoise(0.08, 3600, 0.05, 0.06, "bandpass", 1.4);
     this.playTone(1480, 1180, 0.05, "square", 0.05, 0.14);
   }
 
@@ -136,7 +201,6 @@ class SoundEngine {
   }
 
   public knife() {
-    // Metallic blade ring
     this.playTone(1800, 2600, 0.09, "sawtooth", 0.06, 0);
     this.playTone(2200, 980, 0.16, "triangle", 0.08, 0.04);
   }

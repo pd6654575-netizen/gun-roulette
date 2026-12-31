@@ -81,6 +81,7 @@ export function ItemRack({
       <button
         key={`${item}-${globalIdx}`}
         type="button"
+        data-sfx={item === "gloves" ? undefined : "custom"}
         disabled={disabled}
         onClick={() => onUseItem(item)}
         title={`${def.name}: ${def.description}`}

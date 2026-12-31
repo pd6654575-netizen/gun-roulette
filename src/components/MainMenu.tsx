@@ -12,6 +12,7 @@ import {
   Swords,
   Users,
 } from "lucide-react";
+import { sound } from "@/lib/sound";
 import type { Difficulty, GameMode } from "@/lib/types";
 
 interface MainMenuProps {
@@ -74,6 +75,7 @@ export function MainMenu({
 
   const handleStart = async () => {
     setOnlineError(null);
+    sound.start();
     if (mode === "bot") {
       onStartOffline({
         mode: "bot",
@@ -143,7 +145,11 @@ export function MainMenu({
 
         <button
           type="button"
-          onClick={() => setScreen("modes")}
+          data-sfx="custom"
+          onClick={() => {
+            sound.start();
+            setScreen("modes");
+          }}
           className="mt-8 flex w-full max-w-xs items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 px-8 py-4 font-display text-base font-bold tracking-[0.16em] text-stone-950 shadow-[0_12px_32px_rgba(212,162,76,0.35)] transition hover:brightness-110 active:scale-[0.98]"
         >
           <Play className="h-5 w-5 fill-current" />
@@ -446,6 +452,7 @@ export function MainMenu({
 
       <button
         type="button"
+        data-sfx="custom"
         disabled={
           onlineBusy ||
           (mode === "online" && onlineTab === "join" && joinCode.trim().length < 5)
