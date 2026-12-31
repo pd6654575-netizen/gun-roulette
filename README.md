@@ -23,7 +23,7 @@ Game duel probabilitas silinder revolver bergaya **tabletop arcade** untuk **2â€
   - Banner ajakan **Install / Tambah ke Layar Utama** otomatis untuk Android Chrome & iOS Safari, safe-area inset notch, dan `overscroll-behavior-y: none`
 - **Efek Suara Web Audio**: bunyi tembakan peluru asli (`live`), bunyi peluru kosong (`blank`), bunyi mengeluarkan peluru asli/kosong via Minum Soda (`ejectLive` / `ejectBlank`), klik UI mekanis, dan konfirmasi mulai.
 
-> **Catatan Backend Online:** Store room berjalan *in-memory* pada server Node.js Next.js (langsung jalan di lokal, LAN Wi-Fi, atau 1 VPS Node.js tanpa setup database). Untuk deployment serverless multi-instance, hubungkan ke Redis atau database eksternal.
+> **Backend Online:** Penyimpanan room multiplayer online terhubung ke **Neon Lakebase Postgres** (`DATABASE_URL` pooled) dengan transaksi `SELECT ... FOR UPDATE`, sinkronisasi SSE + pemeriksaan versi lintas instance Vercel. Jika `DATABASE_URL` tidak diisi, aplikasi otomatis memakai *in-memory fallback* untuk development offline. Skema SQL tersimpan di `sql/001_game_rooms.sql`.
 
 ## Daftar Alat (8 Item)
 

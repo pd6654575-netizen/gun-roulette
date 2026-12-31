@@ -8,15 +8,20 @@ export async function POST(
   try {
     const { code } = await context.params;
     const body = (await req.json()) as { playerId: number; token: string };
-    const result = startRoomMatch(code, Number(body.playerId), String(body.token ?? ""));
+    const result = await startRoomMatch(
+      code,
+      Number(body.playerId),
+      String(body.token ?? "")
+    );
     if ("error" in result) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
     return NextResponse.json(result);
-  } catch {
+  } catch (err) {
+    console.error("POST /api/rooms/[code]/start failed:", err);
     return NextResponse.json(
       { error: "Gagal memulai permainan." },
-      { status: 400 }
+      { status: 500 }
     );
   }
 }

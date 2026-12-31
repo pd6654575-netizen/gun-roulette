@@ -12,7 +12,7 @@ export async function POST(
       token: string;
       targetPlayerId: number;
     };
-    const result = kickPlayerFromRoom(
+    const result = await kickPlayerFromRoom(
       code,
       Number(body.playerId),
       String(body.token ?? ""),
@@ -22,10 +22,11 @@ export async function POST(
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
     return NextResponse.json(result);
-  } catch {
+  } catch (err) {
+    console.error("POST /api/rooms/[code]/kick failed:", err);
     return NextResponse.json(
       { error: "Gagal mengeluarkan pemain." },
-      { status: 400 }
+      { status: 500 }
     );
   }
 }

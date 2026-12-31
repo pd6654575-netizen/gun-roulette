@@ -8,15 +8,20 @@ export async function POST(
   try {
     const { code } = await context.params;
     const body = (await req.json()) as { playerId: number; token: string };
-    const result = leaveRoom(code, Number(body.playerId), String(body.token ?? ""));
+    const result = await leaveRoom(
+      code,
+      Number(body.playerId),
+      String(body.token ?? "")
+    );
     if ("error" in result) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
     return NextResponse.json(result);
-  } catch {
+  } catch (err) {
+    console.error("POST /api/rooms/[code]/leave failed:", err);
     return NextResponse.json(
       { error: "Gagal keluar dari room." },
-      { status: 400 }
+      { status: 500 }
     );
   }
 }

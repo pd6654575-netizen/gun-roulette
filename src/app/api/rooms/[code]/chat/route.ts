@@ -12,7 +12,7 @@ export async function POST(
       token: string;
       text: string;
     };
-    const result = sendRoomChat(
+    const result = await sendRoomChat(
       code,
       Number(body.playerId),
       String(body.token ?? ""),
@@ -22,10 +22,11 @@ export async function POST(
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
     return NextResponse.json(result);
-  } catch {
+  } catch (err) {
+    console.error("POST /api/rooms/[code]/chat failed:", err);
     return NextResponse.json(
       { error: "Gagal mengirim pesan." },
-      { status: 400 }
+      { status: 500 }
     );
   }
 }

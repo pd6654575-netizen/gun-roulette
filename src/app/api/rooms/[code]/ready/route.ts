@@ -12,7 +12,7 @@ export async function POST(
       token: string;
       ready?: boolean;
     };
-    const result = togglePlayerReady(
+    const result = await togglePlayerReady(
       code,
       Number(body.playerId),
       String(body.token ?? ""),
@@ -22,10 +22,11 @@ export async function POST(
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
     return NextResponse.json(result);
-  } catch {
+  } catch (err) {
+    console.error("POST /api/rooms/[code]/ready failed:", err);
     return NextResponse.json(
       { error: "Gagal mengubah status siap." },
-      { status: 400 }
+      { status: 500 }
     );
   }
 }

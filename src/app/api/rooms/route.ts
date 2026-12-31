@@ -4,8 +4,13 @@ import { createRoom, listPublicRooms } from "@/lib/roomStore";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const rooms = listPublicRooms();
-  return NextResponse.json({ rooms });
+  try {
+    const rooms = await listPublicRooms();
+    return NextResponse.json({ rooms });
+  } catch (err) {
+    console.error("GET /api/rooms failed:", err);
+    return NextResponse.json({ error: "Gagal memuat daftar room." }, { status: 500 });
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -16,17 +21,18 @@ export async function POST(req: NextRequest) {
       maxHp?: number;
       isPublic?: boolean;
     };
-    const result = createRoom({
+    const result = await createRoom({
       hostName: body.hostName ?? "Host",
       maxPlayers: Number(body.maxPlayers ?? 4),
       maxHp: Number(body.maxHp ?? 4),
       isPublic: body.isPublic !== false,
     });
     return NextResponse.json(result, { status: 201 });
-  } catch {
+  } catch (err) {
+    console.error("POST /api/rooms failed:", err);
     return NextResponse.json(
       { error: "Gagal membuat room." },
-      { status: 400 }
+      { status: 500 }
     );
   }
 }
