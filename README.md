@@ -13,7 +13,7 @@ Game duel probabilitas silinder revolver bergaya **tabletop arcade** yang dibang
 
 ## Daftar Alat (8 Item)
 
-Tiap ronde baru, semua pemain aktif menerima **2 alat acak** (maks. 6 slot):
+Tiap ronde baru, semua pemain aktif menerima **2 alat acak** (maks. 8 slot: **4 sisi kiri & 4 sisi kanan**):
 
 | Alat | Efek |
 | --- | --- |

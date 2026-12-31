@@ -1378,7 +1378,7 @@ export function GunRouletteGame() {
           </div>
         ) : (
           /* Active Game Table (2-4 Players) */
-          <div className="flex w-full max-w-3xl flex-col gap-3">
+          <div className="flex w-full max-w-4xl flex-col gap-3">
             {/* Shell Counter Tray + Online Room Badge */}
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <div className="flex-1">
@@ -1684,7 +1684,7 @@ export function GunRouletteGame() {
               </button>
             </div>
 
-            {/* Bottom Active/Self Player Card */}
+            {/* Bottom Active/Self Player Card (4 slots left · Player · 4 slots right) */}
             <section
               className={`brass-card rounded-2xl p-3.5 transition-all duration-200 ${
                 viewActiveId === bottomPlayer.id && viewPhase !== "gameover"
@@ -1692,20 +1692,32 @@ export function GunRouletteGame() {
                   : "border-stone-800/80 opacity-90"
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className={`flex h-9 w-9 items-center justify-center rounded-xl border ${
-                      viewActiveId === bottomPlayer.id
-                        ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
-                        : "border-stone-700 bg-black/40 text-stone-400"
-                    }`}
-                  >
-                    <User className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-stone-100">
+              <ItemRack
+                items={bottomPlayer.items}
+                canAct={humanCanAct && bottomPlayer.id === viewActiveId}
+                onUseItem={handleUseItem}
+                isItemDisabled={(item) =>
+                  isItemDisabledForPlayer({
+                    item,
+                    actor: bottomPlayer,
+                    players: viewPlayers,
+                    overcharge: viewOvercharge,
+                    remainingTotal: viewRemaining.total,
+                  })
+                }
+                centerContent={
+                  <div className="flex flex-col items-center gap-1.5 rounded-2xl border border-stone-800/80 bg-black/35 px-4 py-3 text-center md:w-full">
+                    <div
+                      className={`flex h-10 w-10 items-center justify-center rounded-xl border ${
+                        viewActiveId === bottomPlayer.id
+                          ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
+                          : "border-stone-700 bg-black/40 text-stone-400"
+                      }`}
+                    >
+                      <User className="h-5 w-5" />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
+                      <span className="max-w-[140px] truncate text-sm font-bold text-stone-100">
                         {bottomPlayer.name}
                       </span>
                       {mode === "pvp" && (
@@ -1729,36 +1741,18 @@ export function GunRouletteGame() {
                         </span>
                       )}
                     </div>
-                    <div className="mt-1">
-                      <HpPips
-                        hp={bottomPlayer.hp}
-                        maxHp={bottomPlayer.maxHp}
-                        isCurrent={viewActiveId === bottomPlayer.id}
-                      />
-                    </div>
+                    <HpPips
+                      hp={bottomPlayer.hp}
+                      maxHp={bottomPlayer.maxHp}
+                      isCurrent={viewActiveId === bottomPlayer.id}
+                    />
+                    <span className="font-mono text-[11px] text-stone-400">
+                      {bottomPlayer.hp}/{bottomPlayer.maxHp} HP ·{" "}
+                      {bottomPlayer.items.length}/8 Alat
+                    </span>
                   </div>
-                </div>
-                <span className="font-mono text-xs text-stone-400">
-                  {bottomPlayer.hp}/{bottomPlayer.maxHp} HP
-                </span>
-              </div>
-
-              <div className="mt-2.5">
-                <ItemRack
-                  items={bottomPlayer.items}
-                  canAct={humanCanAct && bottomPlayer.id === viewActiveId}
-                  onUseItem={handleUseItem}
-                  isItemDisabled={(item) =>
-                    isItemDisabledForPlayer({
-                      item,
-                      actor: bottomPlayer,
-                      players: viewPlayers,
-                      overcharge: viewOvercharge,
-                      remainingTotal: viewRemaining.total,
-                    })
-                  }
-                />
-              </div>
+                }
+              />
             </section>
 
             {/* Compact Tabletop Log */}

@@ -19,6 +19,7 @@ interface ItemRackProps {
   onUseItem: (item: ItemId) => void;
   isItemDisabled: (item: ItemId) => boolean;
   compact?: boolean;
+  centerContent?: React.ReactNode;
 }
 
 export const ITEM_ICON: Record<
@@ -52,67 +53,107 @@ export function ItemRack({
   onUseItem,
   isItemDisabled,
   compact = false,
+  centerContent,
 }: ItemRackProps) {
-  const slots = Array.from(
-    { length: compact ? Math.max(4, items.length) : MAX_ITEMS },
-    (_, i) => items[i] ?? null
-  );
+  const slots = Array.from({ length: MAX_ITEMS }, (_, i) => items[i] ?? null);
+  const leftSlots = slots.slice(0, 4);
+  const rightSlots = slots.slice(4, 8);
 
+  const renderSlot = (item: ItemId | null, globalIdx: number) => {
+    if (!item) {
+      return (
+        <div
+          key={`empty-item-${globalIdx}`}
+          className={`relative flex items-center justify-center rounded-xl border border-dashed border-stone-800/90 bg-black/25 font-mono text-[10px] uppercase tracking-widest text-stone-700 ${
+            compact ? "h-[40px]" : "h-[54px]"
+          }`}
+        >
+          <span className="text-[9px] opacity-60">{globalIdx + 1}</span>
+        </div>
+      );
+    }
+
+    const def = ITEM_DEFS[item];
+    const Icon = ITEM_ICON[item];
+    const disabled = !canAct || isItemDisabled(item);
+
+    return (
+      <button
+        key={`${item}-${globalIdx}`}
+        type="button"
+        disabled={disabled}
+        onClick={() => onUseItem(item)}
+        title={`${def.name}: ${def.description}`}
+        className={`group flex flex-col items-center justify-center gap-0.5 rounded-xl border bg-gradient-to-b from-stone-900/90 to-black/80 px-1.5 transition duration-150 ${
+          compact ? "h-[40px]" : "h-[54px]"
+        } ${
+          disabled
+            ? "cursor-not-allowed border-stone-800 text-stone-600 opacity-45"
+            : `${ITEM_ACCENT[item]} cursor-pointer hover:-translate-y-0.5 hover:bg-stone-800/90 active:translate-y-0`
+        }`}
+      >
+        <Icon
+          className={
+            compact
+              ? "h-3.5 w-3.5 shrink-0"
+              : "h-4 w-4 shrink-0 transition-transform group-hover:scale-110"
+          }
+        />
+        <span className="w-full truncate text-center text-[10px] font-semibold leading-none tracking-tight text-stone-100 group-disabled:text-stone-500">
+          {def.name}
+        </span>
+        {!compact && (
+          <span className="font-mono text-[8.5px] uppercase tracking-wider opacity-75">
+            {def.shortLabel}
+          </span>
+        )}
+      </button>
+    );
+  };
+
+  if (centerContent) {
+    return (
+      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-[1fr_minmax(175px,210px)_1fr] md:items-center">
+        {/* Mobile: center player info shown on top */}
+        <div className="order-1 flex flex-col items-center justify-center md:order-2">
+          {centerContent}
+        </div>
+
+        {/* 4 Left Slots */}
+        <div className="order-2 md:order-1">
+          <div className="mb-1 flex items-center justify-between px-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-stone-500">
+            <span>Kiri</span>
+            <span>1–4</span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {leftSlots.map((item, idx) => renderSlot(item, idx))}
+          </div>
+        </div>
+
+        {/* 4 Right Slots */}
+        <div className="order-3 md:order-3">
+          <div className="mb-1 flex items-center justify-between px-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-stone-500">
+            <span>Kanan</span>
+            <span>5–8</span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {rightSlots.map((item, idx) => renderSlot(item, idx + 4))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Split 4 left | hairline divider | 4 right for opponent cards
   return (
-    <div
-      className={`grid gap-1.5 ${
-        compact ? "grid-cols-3 sm:grid-cols-4" : "grid-cols-3 sm:grid-cols-6"
-      }`}
-    >
-      {slots.map((item, idx) => {
-        if (!item) {
-          return (
-            <div
-              key={`empty-item-${idx}`}
-              className={`flex items-center justify-center rounded-xl border border-dashed border-stone-800/90 bg-black/25 font-mono text-[10px] uppercase tracking-widest text-stone-700 ${
-                compact ? "h-[46px]" : "h-[58px]"
-              }`}
-            >
-              —
-            </div>
-          );
-        }
-
-        const def = ITEM_DEFS[item];
-        const Icon = ITEM_ICON[item];
-        const disabled = !canAct || isItemDisabled(item);
-
-        return (
-          <button
-            key={`${item}-${idx}`}
-            type="button"
-            disabled={disabled}
-            onClick={() => onUseItem(item)}
-            title={`${def.name}: ${def.description}`}
-            className={`group flex flex-col items-center justify-center gap-0.5 rounded-xl border bg-gradient-to-b from-stone-900/90 to-black/80 px-1.5 transition duration-150 ${
-              compact ? "h-[46px]" : "h-[58px]"
-            } ${
-              disabled
-                ? "cursor-not-allowed border-stone-800 text-stone-600 opacity-45"
-                : `${ITEM_ACCENT[item]} cursor-pointer hover:-translate-y-0.5 hover:bg-stone-800/90 active:translate-y-0`
-            }`}
-          >
-            <Icon className={compact ? "h-3.5 w-3.5" : "h-4 w-4 transition-transform group-hover:scale-110"} />
-            <span
-              className={`w-full truncate text-center font-semibold leading-none tracking-tight text-stone-100 group-disabled:text-stone-500 ${
-                compact ? "text-[10px]" : "text-[10px]"
-              }`}
-            >
-              {def.name}
-            </span>
-            {!compact && (
-              <span className="font-mono text-[9px] uppercase tracking-wider opacity-75">
-                {def.shortLabel}
-              </span>
-            )}
-          </button>
-        );
-      })}
+    <div className="grid grid-cols-[1fr_auto_1fr] items-stretch gap-2">
+      <div className="grid grid-cols-2 gap-1">
+        {leftSlots.map((item, idx) => renderSlot(item, idx))}
+      </div>
+      <div className="w-px self-stretch bg-amber-500/15" aria-hidden="true" />
+      <div className="grid grid-cols-2 gap-1">
+        {rightSlots.map((item, idx) => renderSlot(item, idx + 4))}
+      </div>
     </div>
   );
 }

@@ -59,7 +59,7 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
             • Pemain terakhir yang masih memiliki HP memenangkan duel.
           </li>
           <li>
-            • Tiap ronde baru, semua pemain aktif mendapat 2 alat acak (maks. 6 slot).
+            • Tiap ronde baru, semua pemain aktif mendapat 2 alat acak (maks. 8 slot: 4 sisi kiri & 4 sisi kanan).
           </li>
         </ul>
 

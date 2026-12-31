@@ -9,7 +9,7 @@ import type {
 } from "./types";
 
 export const CYLINDER_SIZE = 6;
-export const MAX_ITEMS = 6;
+export const MAX_ITEMS = 8;
 export const MIN_HP = 3;
 export const MAX_HP = 6;
 
