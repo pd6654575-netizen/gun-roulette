@@ -28,6 +28,7 @@ export function PwaManager() {
     ) {
       navigator.serviceWorker
         .register("/sw.js", { scope: "/" })
+        .then((reg) => reg.update().catch(() => undefined))
         .catch(() => {
           // Ignore registration error in restricted environments
         });

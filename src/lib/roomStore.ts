@@ -26,6 +26,7 @@ import type {
   OnlineRoomSnapshot,
   PlayerState,
   PublicRoomListing,
+  RoomSoundEvent,
   Shell,
   ShotVisual,
   WalkieIntel,
@@ -68,8 +69,9 @@ interface InternalRoom {
   chat: ChatMessage[];
   lastCallout: CalloutState | null;
   lastShot: ShotVisual | null;
-  privatePeeks: Record<number, Shell | null>;
-  privateWalkie: Record<number, WalkieIntel | null>;
+  lastEvent: RoomSoundEvent | null;
+  privatePeeks: Record<number, { shell: Shell; nonce: number } | null>;
+  privateWalkie: Record<number, { intel: WalkieIntel; nonce: number } | null>;
   pending: PendingTransition | null;
   pendingTimer: ReturnType<typeof setTimeout> | null;
   seq: number;
@@ -206,6 +208,10 @@ function clearPrivateIntel(room: InternalRoom) {
   room.privateWalkie = {};
 }
 
+function setSoundEvent(room: InternalRoom, kind: RoomSoundEvent["kind"]) {
+  room.lastEvent = { kind, nonce: nextSeq(room) };
+}
+
 function clampHp(hp: number): number {
   return Math.max(MIN_HP, Math.min(MAX_HP, Math.round(hp || 4)));
 }
@@ -223,7 +229,8 @@ function setupRound(room: InternalRoom, roundNum: number, starterId: number) {
   room.spentShells = [];
   room.overcharge = false;
   room.introMeta = { live: generated.liveCount, blank: generated.blankCount };
-  room.rotationDeg = 0;
+  // Keep rotationDeg aligned forward instead of jumping backward on new round
+  room.rotationDeg = Math.ceil(room.rotationDeg / 360) * 360;
   room.isSpinning = false;
   room.phase = "round_intro";
   clearPrivateIntel(room);
@@ -232,7 +239,8 @@ function setupRound(room: InternalRoom, roundNum: number, starterId: number) {
     if (p.hp <= 0 || p.eliminated) return { ...p, skipped: false };
     return {
       ...p,
-      skipped: false,
+      // Preserve Tuas (skipped) across reload on rounds > 1 so it's never wasted
+      skipped: roundNum > 1 ? p.skipped : false,
       items: dealItems(p.items, room.players.length, 2),
     };
   });
@@ -267,7 +275,8 @@ function advancePending(room: InternalRoom): boolean {
 
     if (step.kind === "spin_start") {
       room.isSpinning = true;
-      room.rotationDeg = 720;
+      room.rotationDeg = Math.ceil(room.rotationDeg / 360) * 360 + 720;
+      setSoundEvent(room, "spin");
       room.pending = { at: now + 1050, kind: "play_start" };
       room.updatedAt = now;
       schedulePendingFlush(room);
@@ -368,9 +377,9 @@ export function serializeRoom(
   viewerId: number | null
 ): OnlineRoomSnapshot {
   const remaining = getRemainingCounts(room.chambers, room.currentIndex);
-  const myPeek =
+  const peekEntry =
     viewerId !== null ? room.privatePeeks[viewerId] ?? null : null;
-  const myWalkieIntel =
+  const walkieEntry =
     viewerId !== null ? room.privateWalkie[viewerId] ?? null : null;
 
   return {
@@ -405,8 +414,11 @@ export function serializeRoom(
     chat: [...room.chat],
     lastCallout: room.lastCallout ? { ...room.lastCallout } : null,
     lastShot: room.lastShot ? { ...room.lastShot } : null,
-    myPeek,
-    myWalkieIntel,
+    lastEvent: room.lastEvent ? { ...room.lastEvent } : null,
+    myPeek: peekEntry?.shell ?? null,
+    myPeekNonce: peekEntry?.nonce ?? 0,
+    myWalkieIntel: walkieEntry?.intel ?? null,
+    myWalkieNonce: walkieEntry?.nonce ?? 0,
     updatedAt: room.updatedAt,
   };
 }
@@ -474,6 +486,7 @@ export function createRoom(params: {
     chat: [],
     lastCallout: null,
     lastShot: null,
+    lastEvent: null,
     privatePeeks: {},
     privateWalkie: {},
     pending: null,
@@ -582,6 +595,8 @@ export function leaveRoom(codeRaw: string, playerId: number, token: string) {
 
   const idx = room.players.findIndex((p) => p.id === playerId);
   if (idx === -1) return { ok: true };
+  // Compute next clockwise alive player BEFORE removing the departing player
+  const nextClockwiseId = getNextAlivePlayerId(room.players, playerId);
   const [removed] = room.players.splice(idx, 1);
   delete room.tokens[playerId];
   delete room.privatePeeks[playerId];
@@ -607,8 +622,30 @@ export function leaveRoom(codeRaw: string, playerId: number, token: string) {
       room.phase = "gameover";
       clearPendingTimer(room);
       room.pending = null;
-    } else if (room.activePlayer === playerId) {
-      room.activePlayer = aliveIds[0];
+    } else {
+      const nextActive = aliveIds.includes(nextClockwiseId)
+        ? nextClockwiseId
+        : aliveIds[0];
+
+      // Prevent stale pending timer from reverting active turn back to the departed player
+      if (room.pending?.kind === "after_shot" && room.pending.shooterId === playerId) {
+        room.pending.keepTurn = false;
+        room.pending.shooterId = nextActive;
+      }
+
+      if (room.activePlayer === playerId && room.phase === "playing") {
+        room.activePlayer = nextActive;
+      } else if (room.activePlayer === playerId && room.phase === "resolving") {
+        clearPendingTimer(room);
+        room.pending = null;
+        room.isSpinning = false;
+        if (room.currentIndex >= room.totalShells) {
+          setupRound(room, room.round + 1, nextActive);
+        } else {
+          room.activePlayer = nextActive;
+          room.phase = "playing";
+        }
+      }
     }
   }
 
@@ -712,6 +749,7 @@ export function startRoomMatch(
   room.logs = [];
   room.lastCallout = null;
   room.lastShot = null;
+  room.lastEvent = null;
   room.status = "playing";
 
   setupRound(room, 1, room.players[0].id);
@@ -759,7 +797,8 @@ export function performRoomAction(
   if (action.type === "skip_intro") {
     if (room.phase === "round_intro" && !room.isSpinning) {
       room.isSpinning = true;
-      room.rotationDeg = 720;
+      room.rotationDeg = Math.ceil(room.rotationDeg / 360) * 360 + 720;
+      setSoundEvent(room, "spin");
       room.pending = { at: Date.now() + 1000, kind: "play_start" };
       room.updatedAt = Date.now();
       schedulePendingFlush(room);
@@ -879,12 +918,14 @@ export function performRoomAction(
 
   if (item === "knife") {
     room.overcharge = true;
+    setSoundEvent(room, "knife");
     setCallout(room, "PISAU! 2× DMG", "item");
     pushLog(room, actor.name, "Memakai Pisau (tembakan LIVE berikutnya 2 DMG).", "item");
   } else if (item === "magnifier") {
     const shell = room.chambers[room.currentIndex];
     if (shell === "live" || shell === "blank") {
-      room.privatePeeks[actor.id] = shell;
+      room.privatePeeks[actor.id] = { shell, nonce: nextSeq(room) };
+      setSoundEvent(room, "magnifier");
       setCallout(room, `${actor.name} memakai Kaca Pembesar`, "item");
       pushLog(room, actor.name, "Melihat isi peluru saat ini (Kaca Pembesar).", "item");
     }
@@ -941,6 +982,7 @@ export function performRoomAction(
     const [stolen] = victim.items.splice(stealIdx, 1);
     actor.items.push(stolen);
     actor.stats.itemsStolen += 1;
+    setSoundEvent(room, "gloves");
     setCallout(room, `AMBIL ${ITEM_DEFS[stolen].name.toUpperCase()}!`, "item");
     pushLog(
       room,
@@ -950,6 +992,7 @@ export function performRoomAction(
     );
   } else if (item === "medicine") {
     actor.hp = Math.min(actor.maxHp, actor.hp + 1);
+    setSoundEvent(room, "medicine");
     setCallout(room, `${actor.name} +1 HP`, "item");
     pushLog(room, actor.name, "Memakai Obat (+1 HP).", "item");
   } else if (item === "lever") {
@@ -957,6 +1000,7 @@ export function performRoomAction(
     const nextPlayer = room.players.find((p) => p.id === nextId);
     if (nextPlayer && nextPlayer.id !== actor.id) {
       nextPlayer.skipped = true;
+      setSoundEvent(room, "lever");
       setCallout(room, `${nextPlayer.name} DI-SKIP!`, "warn");
       pushLog(
         room,
@@ -975,6 +1019,7 @@ export function performRoomAction(
     room.phase = "resolving";
     room.isSpinning = true;
     room.rotationDeg -= 720;
+    setSoundEvent(room, "spin");
     setCallout(room, "JAM SAKU! PELURU DIACAK", "item");
     pushLog(room, actor.name, "Memakai Jam Saku (isi peluru diacak ulang).", "item");
     room.pending = { at: Date.now() + 1050, kind: "play_start" };
@@ -986,7 +1031,8 @@ export function performRoomAction(
       room.totalShells
     );
     if (intel) {
-      room.privateWalkie[actor.id] = intel;
+      room.privateWalkie[actor.id] = { intel, nonce: nextSeq(room) };
+      setSoundEvent(room, "walkie_talkie");
       setCallout(room, `${actor.name} memakai Walkie Talkie`, "item");
       pushLog(
         room,

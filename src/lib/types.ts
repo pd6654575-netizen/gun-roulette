@@ -95,6 +95,18 @@ export interface PublicRoomListing {
   createdAt: number;
 }
 
+export interface RoomSoundEvent {
+  kind:
+    | "knife"
+    | "magnifier"
+    | "medicine"
+    | "lever"
+    | "gloves"
+    | "walkie_talkie"
+    | "spin";
+  nonce: number;
+}
+
 /** Public sanitized state returned by Multiplayer Online API & SSE */
 export interface OnlineRoomSnapshot {
   code: string;
@@ -121,8 +133,11 @@ export interface OnlineRoomSnapshot {
   chat: ChatMessage[];
   lastCallout: CalloutState | null;
   lastShot: ShotVisual | null;
+  lastEvent: RoomSoundEvent | null;
   /** Private intel exclusively for the requesting player */
   myPeek: Shell | null;
+  myPeekNonce: number;
   myWalkieIntel: WalkieIntel | null;
+  myWalkieNonce: number;
   updatedAt: number;
 }

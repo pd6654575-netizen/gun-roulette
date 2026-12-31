@@ -40,6 +40,7 @@ interface MainMenuProps {
   }) => Promise<string | null>;
   onOpenRules: () => void;
   onScreenChange?: (screen: "home" | "modes") => void;
+  onClearError?: () => void;
 }
 
 const HP_LIST = [3, 4, 5, 6] as const;
@@ -60,6 +61,7 @@ export function MainMenu({
   onJoinOnline,
   onOpenRules,
   onScreenChange,
+  onClearError,
 }: MainMenuProps) {
   const [screen, setScreen] = useState<"home" | "modes">(
     initialRoomCode ? "modes" : "home"
@@ -92,12 +94,26 @@ export function MainMenu({
 
   const changeScreen = (next: "home" | "modes") => {
     setScreen(next);
+    onClearError?.();
     onScreenChange?.(next);
   };
 
   useEffect(() => {
     onScreenChange?.(screen);
   }, [onScreenChange, screen]);
+
+  // Sync invite link code (?room=ABCDE) even if prop arrives after mount
+  useEffect(() => {
+    const clean = initialRoomCode.trim().toUpperCase();
+    if (clean.length === 5) {
+      setScreen("modes");
+      setMode("online");
+      setOnlineTab("join");
+      setJoinCode(clean);
+      setOnlineError(null);
+      onClearError?.();
+    }
+  }, [initialRoomCode, onClearError]);
 
   useEffect(() => {
     try {

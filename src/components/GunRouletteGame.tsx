@@ -227,13 +227,16 @@ export function GunRouletteGame() {
   const [onlineRoom, setOnlineRoom] = useState<OnlineRoomSnapshot | null>(null);
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [sseConnected, setSseConnected] = useState<boolean>(false);
-  const [dismissedOnlinePeekKey, setDismissedOnlinePeekKey] = useState<string>("");
-  const [dismissedOnlineWalkieKey, setDismissedOnlineWalkieKey] = useState<string>("");
+  const [actionBusy, setActionBusy] = useState<boolean>(false);
+  const [dismissedPeekNonce, setDismissedPeekNonce] = useState<number>(0);
+  const [dismissedWalkieNonce, setDismissedWalkieNonce] = useState<number>(0);
 
   const timersRef = useRef<number[]>([]);
   const logSeqRef = useRef<number>(0);
   const seqRef = useRef<number>(0);
+  const actionBusyRef = useRef<boolean>(false);
   const lastOnlineShotRef = useRef<number>(0);
+  const lastOnlineEventRef = useRef<number>(0);
   const lastOnlineSpinRef = useRef<boolean>(false);
   const lastOnlineChatRef = useRef<number>(0);
 
@@ -305,6 +308,7 @@ export function GunRouletteGame() {
         setOnlineSession(saved);
         setOnlineRoom(data.state);
         lastOnlineShotRef.current = data.state.lastShot?.nonce ?? 0;
+        lastOnlineEventRef.current = data.state.lastEvent?.nonce ?? 0;
         lastOnlineSpinRef.current = data.state.isSpinning;
         lastOnlineChatRef.current = data.state.chat.length;
       } catch {
@@ -368,6 +372,19 @@ export function GunRouletteGame() {
       }
       lastOnlineSpinRef.current = snap.isSpinning;
 
+      // Trigger remote item & spin SFX for all players
+      if (snap.lastEvent && snap.lastEvent.nonce > lastOnlineEventRef.current) {
+        lastOnlineEventRef.current = snap.lastEvent.nonce;
+        const kind = snap.lastEvent.kind;
+        if (kind === "knife") sound.knife();
+        else if (kind === "magnifier") sound.peek();
+        else if (kind === "medicine") sound.heal();
+        else if (kind === "lever") sound.lever();
+        else if (kind === "gloves") sound.steal();
+        else if (kind === "walkie_talkie") sound.walkie();
+        else if (kind === "spin" && !snap.isSpinning) sound.spin();
+      }
+
       if (snap.lastShot && snap.lastShot.nonce > lastOnlineShotRef.current) {
         lastOnlineShotRef.current = snap.lastShot.nonce;
         if (snap.lastShot.kind === "live") {
@@ -412,9 +429,13 @@ export function GunRouletteGame() {
             { cache: "no-store" }
           );
           if (res.status === 404) {
+            es.close();
+            stopPolling();
+            setSseConnected(false);
             saveSession(null);
             setOnlineSession(null);
             setOnlineRoom(null);
+            setOnlineError("Room sudah berakhir atau tidak ditemukan.");
             setInMenu(true);
             return;
           }
@@ -494,7 +515,8 @@ export function GunRouletteGame() {
         if (p.hp <= 0 || p.eliminated) return { ...p, skipped: false };
         return {
           ...p,
-          skipped: false,
+          // Preserve Tuas (skipped) across round reload when nextRound > 1
+          skipped: nextRound > 1 ? p.skipped : false,
           items: dealItems(p.items, nextPlayers.length, 2),
         };
       });
@@ -517,7 +539,8 @@ export function GunRouletteGame() {
       setActivePlayer(active);
       setIntroMeta({ live: generated.liveCount, blank: generated.blankCount });
       setIsSpinning(false);
-      setRotationDeg(0);
+      // Keep drum angle aligned forward instead of snapping back to 0
+      setRotationDeg((prev) => Math.ceil(prev / 360) * 360);
       setPhase("round_intro");
 
       sound.load();
@@ -530,7 +553,7 @@ export function GunRouletteGame() {
 
       schedule(() => {
         setIsSpinning(true);
-        setRotationDeg(720);
+        setRotationDeg((prev) => Math.ceil(prev / 360) * 360 + 720);
         sound.spin();
         schedule(() => {
           setIsSpinning(false);
@@ -727,6 +750,7 @@ export function GunRouletteGame() {
         setOnlineError(null);
         setSelectedTargetId(null);
         lastOnlineShotRef.current = data.state.lastShot?.nonce ?? 0;
+        lastOnlineEventRef.current = data.state.lastEvent?.nonce ?? 0;
         lastOnlineSpinRef.current = data.state.isSpinning;
         lastOnlineChatRef.current = data.state.chat.length;
         return null;
@@ -769,6 +793,7 @@ export function GunRouletteGame() {
         setOnlineError(null);
         setSelectedTargetId(null);
         lastOnlineShotRef.current = data.state.lastShot?.nonce ?? 0;
+        lastOnlineEventRef.current = data.state.lastEvent?.nonce ?? 0;
         lastOnlineSpinRef.current = data.state.isSpinning;
         lastOnlineChatRef.current = data.state.chat.length;
         return null;
@@ -782,6 +807,12 @@ export function GunRouletteGame() {
   const postOnline = useCallback(
     async (subPath: string, body: Record<string, unknown>) => {
       if (!onlineSession) return;
+      const isTurnAction = subPath === "action" || subPath === "start";
+      if (isTurnAction && actionBusyRef.current) return;
+      if (isTurnAction) {
+        actionBusyRef.current = true;
+        setActionBusy(true);
+      }
       try {
         const res = await fetch(
           `/api/rooms/${encodeURIComponent(onlineSession.code)}/${subPath}`,
@@ -809,6 +840,11 @@ export function GunRouletteGame() {
         }
       } catch {
         setOnlineError("Koneksi terputus.");
+      } finally {
+        if (isTurnAction) {
+          actionBusyRef.current = false;
+          setActionBusy(false);
+        }
       }
     },
     [applyOnlineSnapshot, onlineSession]
@@ -876,7 +912,7 @@ export function GunRouletteGame() {
     : viewPhase === "playing" && !activeObj.isDealer;
 
   const humanCanAct =
-    isMyTurn && !privatePeekModal && !stealModalOpen && !tutorialDone;
+    isMyTurn && !privatePeekModal && !stealModalOpen && !tutorialDone && !actionBusy;
 
   // Local Pass & Play turn resolution
   const finishLocalTurn = useCallback(
@@ -1318,11 +1354,7 @@ export function GunRouletteGame() {
         return;
       }
       if (isOnline) {
-        if (item === "knife") sound.knife();
-        else if (item === "magnifier") sound.peek();
-        else if (item === "medicine") sound.heal();
-        else if (item === "lever") sound.lever();
-        else if (item === "walkie_talkie") sound.walkie();
+        // SFX plays from server snapshot's lastEvent so sender and opponents stay synced without double-audio
         void postOnline("action", { action: { type: "use_item", item } });
       } else {
         executeLocalItem(item);
@@ -1335,7 +1367,6 @@ export function GunRouletteGame() {
     (targetPlayerId: number, itemIndex: number) => {
       setStealModalOpen(false);
       if (isOnline) {
-        sound.steal();
         void postOnline("action", {
           action: { type: "use_item", item: "gloves", targetPlayerId, itemIndex },
         });
@@ -1354,7 +1385,7 @@ export function GunRouletteGame() {
     if (phase !== "round_intro" || isSpinning) return;
     clearTimers();
     setIsSpinning(true);
-    setRotationDeg(720);
+    setRotationDeg((prev) => Math.ceil(prev / 360) * 360 + 720);
     sound.spin();
     schedule(() => {
       setIsSpinning(false);
@@ -1496,19 +1527,15 @@ export function GunRouletteGame() {
     viewPhase,
   ]);
 
-  const onlinePeekKey =
-    isOnline && onlineRoom.myPeek
-      ? `${onlineRoom.round}-${onlineRoom.currentIndex}-${onlineRoom.myPeek}`
-      : "";
+  const onlinePeekNonce = isOnline ? onlineRoom.myPeekNonce : 0;
   const showOnlinePeekPill =
-    Boolean(onlinePeekKey) && onlinePeekKey !== dismissedOnlinePeekKey;
+    Boolean(isOnline && onlineRoom.myPeek && onlinePeekNonce > 0) &&
+    onlinePeekNonce !== dismissedPeekNonce;
 
-  const onlineWalkieKey =
-    isOnline && onlineRoom.myWalkieIntel
-      ? `${onlineRoom.round}-${onlineRoom.currentIndex}-${onlineRoom.myWalkieIntel.chamberIndex}`
-      : "";
+  const onlineWalkieNonce = isOnline ? onlineRoom.myWalkieNonce : 0;
   const showOnlineWalkiePill =
-    Boolean(onlineWalkieKey) && onlineWalkieKey !== dismissedOnlineWalkieKey;
+    Boolean(isOnline && onlineRoom.myWalkieIntel && onlineWalkieNonce > 0) &&
+    onlineWalkieNonce !== dismissedWalkieNonce;
 
   const statusLabel =
     viewPhase === "round_intro"
@@ -1525,18 +1552,49 @@ export function GunRouletteGame() {
 
   const stealableTargets = getStealablePlayers(viewPlayers, bottomPlayer.id);
 
+  // Auto-close steal modal if targets become empty (e.g., victim spent item or left)
+  useEffect(() => {
+    if (stealModalOpen && stealableTargets.length === 0) {
+      setStealModalOpen(false);
+    }
+  }, [stealModalOpen, stealableTargets.length]);
+
   const handleCopy = async (kind: "code" | "link") => {
     if (!onlineRoom) return;
     const text =
       kind === "code"
         ? onlineRoom.code
         : `${window.location.origin}/?room=${onlineRoom.code}`;
+    let ok = false;
     try {
-      await navigator.clipboard.writeText(text);
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      // Fallback for plain HTTP LAN access (e.g. http://192.168.x.x:3099)
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {
+        ok = false;
+      }
+    }
+    if (ok) {
       setCopiedType(kind);
       schedule(() => setCopiedType(null), 1600);
-    } catch {
-      // Clipboard blocked
+    } else {
+      setOnlineError(`Salin manual: ${text}`);
     }
   };
 
@@ -1649,8 +1707,16 @@ export function GunRouletteGame() {
         {inMenu ? (
           <div className="flex w-full flex-col items-center gap-3">
             {onlineError && (
-              <div className="w-full max-w-lg rounded-xl border border-red-500/40 bg-red-950/60 px-4 py-2 text-center text-xs text-red-200">
-                {onlineError}
+              <div className="flex w-full max-w-lg items-center justify-between gap-2 rounded-xl border border-red-500/40 bg-red-950/60 px-4 py-2 text-xs text-red-200">
+                <span className="flex-1 text-center">{onlineError}</span>
+                <button
+                  type="button"
+                  onClick={() => setOnlineError(null)}
+                  className="shrink-0 rounded px-1.5 text-red-300 hover:bg-red-900/50"
+                  aria-label="Tutup pesan error"
+                >
+                  ×
+                </button>
               </div>
             )}
             <MainMenu
@@ -1662,6 +1728,7 @@ export function GunRouletteGame() {
               onJoinOnline={handleJoinOnline}
               onOpenRules={() => setRulesOpen(true)}
               onScreenChange={setMenuScreen}
+              onClearError={() => setOnlineError(null)}
             />
           </div>
         ) : isOnline && onlineRoom.status === "waiting" ? (
@@ -1905,8 +1972,16 @@ export function GunRouletteGame() {
             </div>
 
             {onlineError && (
-              <div className="rounded-xl border border-red-500/40 bg-red-950/60 px-3 py-1.5 text-center text-xs text-red-200">
-                {onlineError}
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-red-500/40 bg-red-950/60 px-3 py-1.5 text-xs text-red-200">
+                <span className="flex-1 text-center">{onlineError}</span>
+                <button
+                  type="button"
+                  onClick={() => setOnlineError(null)}
+                  className="shrink-0 rounded px-1.5 text-red-300 hover:bg-red-900/50"
+                  aria-label="Tutup pesan error"
+                >
+                  ×
+                </button>
               </div>
             )}
 
@@ -2078,7 +2153,7 @@ export function GunRouletteGame() {
                   {showOnlinePeekPill && onlineRoom?.myPeek && (
                     <button
                       type="button"
-                      onClick={() => setDismissedOnlinePeekKey(onlinePeekKey)}
+                      onClick={() => setDismissedPeekNonce(onlinePeekNonce)}
                       className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] font-semibold ${
                         onlineRoom.myPeek === "live"
                           ? "border-red-400/60 bg-red-950/75 text-red-200"
@@ -2093,7 +2168,7 @@ export function GunRouletteGame() {
                   {showOnlineWalkiePill && onlineRoom?.myWalkieIntel && (
                     <button
                       type="button"
-                      onClick={() => setDismissedOnlineWalkieKey(onlineWalkieKey)}
+                      onClick={() => setDismissedWalkieNonce(onlineWalkieNonce)}
                       className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] font-semibold ${
                         onlineRoom.myWalkieIntel.shell === "live"
                           ? "border-red-400/60 bg-red-950/75 text-red-200"
@@ -2112,13 +2187,20 @@ export function GunRouletteGame() {
               )}
 
               {viewPhase === "round_intro" && !viewIsSpinning && (
-                <button
-                  type="button"
-                  onClick={handleSkipIntro}
-                  className="mt-2 rounded-full border border-amber-400/50 bg-amber-500/15 px-4 py-1 font-mono text-[11px] font-semibold tracking-wider text-amber-200 uppercase transition hover:bg-amber-500/25"
-                >
-                  Putar & Mulai →
-                </button>
+                <div className="mt-2 flex flex-col items-center gap-1.5">
+                  {isOnline && (
+                    <span className="font-mono text-[10px] tracking-wide text-stone-400">
+                      Urutan peluru akan diacak setelah silinder diputar
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleSkipIntro}
+                    className="rounded-full border border-amber-400/50 bg-amber-500/15 px-4 py-1 font-mono text-[11px] font-semibold tracking-wider text-amber-200 uppercase transition hover:bg-amber-500/25"
+                  >
+                    Putar & Mulai →
+                  </button>
+                </div>
               )}
             </div>
 

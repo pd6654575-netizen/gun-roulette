@@ -326,7 +326,8 @@ export function isItemDisabledForPlayer(params: {
   if (item === "walkie_talkie") return remainingTotal < 1;
   if (item === "gloves") return getStealablePlayers(players, actor.id).length === 0;
   if (item === "lever") {
-    if (players.length < 3) return true;
+    const aliveIds = getAlivePlayerIds(players);
+    if (players.length < 3 || aliveIds.length < 3) return true;
     const nextId = getNextAlivePlayerId(players, actor.id);
     const nextPlayer = players.find((p) => p.id === nextId);
     return !nextPlayer || nextPlayer.id === actor.id || nextPlayer.skipped;
