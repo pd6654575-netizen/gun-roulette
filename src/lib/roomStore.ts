@@ -671,20 +671,31 @@ export function performRoomAction(
         p.id !== actor.id &&
         p.hp > 0 &&
         !p.eliminated &&
-        p.items.length > 0
+        p.items.some((it) => it !== "gloves")
     );
     if (!victim) {
       // Restore item if invalid target
       actor.items.splice(idxInHand, 0, item);
       actor.stats.itemsUsed -= 1;
-      return { error: "Pilih pemain lain yang punya item.", status: 400 as const };
+      return {
+        error: "Pilih pemain lain yang punya alat (selain Sarung Tangan).",
+        status: 400 as const,
+      };
     }
     const stealIdx =
       action.itemIndex !== undefined &&
       action.itemIndex >= 0 &&
       action.itemIndex < victim.items.length
         ? action.itemIndex
-        : 0;
+        : victim.items.findIndex((it) => it !== "gloves");
+    if (stealIdx === -1 || victim.items[stealIdx] === "gloves") {
+      actor.items.splice(idxInHand, 0, item);
+      actor.stats.itemsUsed -= 1;
+      return {
+        error: "Tidak bisa mengambil Sarung Tangan milik pemain lain.",
+        status: 400 as const,
+      };
+    }
     const [stolen] = victim.items.splice(stealIdx, 1);
     actor.items.push(stolen);
     actor.stats.itemsStolen += 1;

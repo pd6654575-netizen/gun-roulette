@@ -875,7 +875,7 @@ export function GunRouletteGame() {
                 p.id !== actorId &&
                 p.hp > 0 &&
                 !p.eliminated &&
-                p.items.length > 0
+                p.items.some((it) => it !== "gloves")
             )
           : getStealablePlayers(nextPlayers, actorId)[0];
         if (!victim) return;
@@ -884,7 +884,8 @@ export function GunRouletteGame() {
           stealTarget.itemIndex >= 0 &&
           stealTarget.itemIndex < victim.items.length
             ? stealTarget.itemIndex
-            : 0;
+            : victim.items.findIndex((it) => it !== "gloves");
+        if (stealIdx === -1 || victim.items[stealIdx] === "gloves") return;
         const [stolen] = victim.items.splice(stealIdx, 1);
         actor.items.push(stolen);
         actor.stats.itemsStolen += 1;

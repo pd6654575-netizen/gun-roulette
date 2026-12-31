@@ -48,7 +48,7 @@ export function StealItemModal({
           </h3>
         </div>
         <p className="mt-1 text-xs text-stone-400">
-          Pilih 1 item milik pemain lain untuk kamu ambil:
+          Pilih 1 alat milik pemain lain untuk kamu ambil (Sarung Tangan tidak bisa diambil):
         </p>
 
         <div className="mt-4 space-y-3">
@@ -67,14 +67,29 @@ export function StealItemModal({
                 {p.items.map((item, idx) => {
                   const def = ITEM_DEFS[item];
                   const Icon = ITEM_ICON[item];
+                  const blocked = item === "gloves";
                   return (
                     <button
                       key={`${p.id}-${item}-${idx}`}
                       type="button"
+                      disabled={blocked}
+                      title={
+                        blocked
+                          ? "Sarung Tangan tidak bisa diambil"
+                          : `Ambil ${def.name}`
+                      }
                       onClick={() => onPick(p.id, idx)}
-                      className="flex items-center gap-1.5 rounded-lg border border-fuchsia-500/35 bg-stone-900/90 px-2.5 py-2 text-left text-xs font-semibold text-stone-100 transition hover:border-fuchsia-300 hover:bg-fuchsia-950/40"
+                      className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition ${
+                        blocked
+                          ? "cursor-not-allowed border-stone-800 bg-black/40 text-stone-600 opacity-55"
+                          : "border-fuchsia-500/35 bg-stone-900/90 text-stone-100 hover:border-fuchsia-300 hover:bg-fuchsia-950/40"
+                      }`}
                     >
-                      <Icon className="h-3.5 w-3.5 shrink-0 text-fuchsia-300" />
+                      <Icon
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          blocked ? "text-stone-600" : "text-fuchsia-300"
+                        }`}
+                      />
                       <span className="truncate">{def.name}</span>
                     </button>
                   );

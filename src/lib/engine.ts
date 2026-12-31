@@ -36,7 +36,8 @@ export const ITEM_DEFS: Record<ItemId, ItemDef> = {
     id: "gloves",
     name: "Sarung Tangan",
     shortLabel: "Ambil",
-    description: "Mengambil 1 item milik pemain lain yang masih aktif.",
+    description:
+      "Mengambil 1 alat milik pemain lain yang masih aktif (tidak bisa mengambil Sarung Tangan).",
   },
   medicine: {
     id: "medicine",
@@ -289,7 +290,11 @@ export function getStealablePlayers(
   actorId: number
 ): PlayerState[] {
   return players.filter(
-    (p) => p.id !== actorId && p.hp > 0 && !p.eliminated && p.items.length > 0
+    (p) =>
+      p.id !== actorId &&
+      p.hp > 0 &&
+      !p.eliminated &&
+      p.items.some((it) => it !== "gloves")
   );
 }
 
@@ -382,8 +387,12 @@ export function decideBotAction(params: {
     return { type: "shoot", target: "self", targetPlayerId: bot.id };
   }
 
-  // Steal high-value item with Sarung Tangan
-  if (has("gloves") && rival.items.length > 0 && difficulty !== "rookie") {
+  // Steal high-value item with Sarung Tangan (cannot steal another Sarung Tangan)
+  if (
+    has("gloves") &&
+    rival.items.some((it) => it !== "gloves") &&
+    difficulty !== "rookie"
+  ) {
     const priority: ItemId[] = [
       "magnifier",
       "knife",
@@ -391,7 +400,6 @@ export function decideBotAction(params: {
       "soda",
       "walkie_talkie",
       "pocket_watch",
-      "gloves",
       "lever",
     ];
     let bestIdx = -1;

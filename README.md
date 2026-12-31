@@ -20,7 +20,7 @@ Tiap ronde baru, semua pemain aktif menerima **2 alat acak** (maks. 6 slot):
 | **Pisau** | Memberikan `2× damage` pada tembakan LIVE berikutnya di giliran ini |
 | **Kaca Pembesar** | Melihat diam-diam isi peluru saat ini |
 | **Minum Soda** | Mengeluarkan peluru saat ini tanpa ditembakkan |
-| **Sarung Tangan** | Mengambil 1 item milik pemain lain |
+| **Sarung Tangan** | Mengambil 1 alat milik pemain lain *(tidak bisa mengambil Sarung Tangan)* |
 | **Obat** | Menyembuhkan `+1 HP` |
 | **Tuas** | Skip giliran pemain selanjutnya *(muncul saat 3–6 pemain)* |
 | **Jam Saku** | Mengacak ulang isi peluru yang masih tersisa |
