@@ -10,18 +10,22 @@ import {
   ITEM_DEFS,
   makeUnorderedPreviewChambers,
   MAX_HP,
+  MAX_PLAYERS,
   MIN_HP,
+  MIN_PLAYERS,
   pickRandomRemainingShell,
   respinRemaining,
 } from "./engine";
 import type {
   CalloutState,
   ChamberState,
+  ChatMessage,
   GamePhase,
   ItemId,
   LogEntry,
   OnlineRoomSnapshot,
   PlayerState,
+  PublicRoomListing,
   Shell,
   ShotVisual,
   WalkieIntel,
@@ -41,7 +45,9 @@ interface PendingTransition {
 interface InternalRoom {
   code: string;
   status: "waiting" | "playing" | "gameover";
+  isPublic: boolean;
   hostPlayerId: number;
+  nextPlayerId: number;
   maxPlayers: number;
   maxHp: number;
   phase: GamePhase;
@@ -59,25 +65,87 @@ interface InternalRoom {
   isSpinning: boolean;
   winnerId: number | null;
   logs: LogEntry[];
+  chat: ChatMessage[];
   lastCallout: CalloutState | null;
   lastShot: ShotVisual | null;
   privatePeeks: Record<number, Shell | null>;
   privateWalkie: Record<number, WalkieIntel | null>;
   pending: PendingTransition | null;
+  pendingTimer: ReturnType<typeof setTimeout> | null;
   seq: number;
+  createdAt: number;
   updatedAt: number;
 }
 
+type RoomListener = () => void;
+
 type GlobalWithStore = typeof globalThis & {
-  __gunRouletteRooms?: Map<string, InternalRoom>;
+  __gunRouletteRoomsV2?: Map<string, InternalRoom>;
+  __gunRouletteListenersV2?: Map<string, Set<RoomListener>>;
 };
 
 function getStore(): Map<string, InternalRoom> {
   const g = globalThis as GlobalWithStore;
-  if (!g.__gunRouletteRooms) {
-    g.__gunRouletteRooms = new Map();
+  if (!g.__gunRouletteRoomsV2) {
+    g.__gunRouletteRoomsV2 = new Map();
   }
-  return g.__gunRouletteRooms;
+  return g.__gunRouletteRoomsV2;
+}
+
+function getListenerMap(): Map<string, Set<RoomListener>> {
+  const g = globalThis as GlobalWithStore;
+  if (!g.__gunRouletteListenersV2) {
+    g.__gunRouletteListenersV2 = new Map();
+  }
+  return g.__gunRouletteListenersV2;
+}
+
+function notifyRoom(code: string) {
+  const listeners = getListenerMap().get(code);
+  if (!listeners) return;
+  for (const fn of listeners) {
+    try {
+      fn();
+    } catch {
+      // Ignore closed stream listener
+    }
+  }
+}
+
+export function subscribeRoom(codeRaw: string, listener: RoomListener): () => void {
+  const code = codeRaw.trim().toUpperCase();
+  const map = getListenerMap();
+  let set = map.get(code);
+  if (!set) {
+    set = new Set();
+    map.set(code, set);
+  }
+  set.add(listener);
+  return () => {
+    set?.delete(listener);
+    if (set && set.size === 0) {
+      map.delete(code);
+    }
+  };
+}
+
+function clearPendingTimer(room: InternalRoom) {
+  if (room.pendingTimer) {
+    clearTimeout(room.pendingTimer);
+    room.pendingTimer = null;
+  }
+}
+
+function schedulePendingFlush(room: InternalRoom) {
+  clearPendingTimer(room);
+  if (!room.pending) return;
+  const delay = Math.max(20, room.pending.at - Date.now() + 15);
+  room.pendingTimer = setTimeout(() => {
+    room.pendingTimer = null;
+    if (!getStore().has(room.code)) return;
+    const changed = advancePending(room);
+    if (changed) notifyRoom(room.code);
+  }, delay);
 }
 
 function cleanupExpired() {
@@ -85,14 +153,16 @@ function cleanupExpired() {
   const now = Date.now();
   for (const [code, room] of store.entries()) {
     if (now - room.updatedAt > ROOM_TTL_MS) {
+      clearPendingTimer(room);
       store.delete(code);
+      getListenerMap().delete(code);
     }
   }
 }
 
 function generateCode(): string {
   const store = getStore();
-  for (let attempt = 0; attempt < 20; attempt++) {
+  for (let attempt = 0; attempt < 25; attempt++) {
     let code = "";
     for (let i = 0; i < 5; i++) {
       code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
@@ -120,7 +190,7 @@ function pushLog(
     message,
     tone,
   };
-  room.logs = [entry, ...room.logs].slice(0, 8);
+  room.logs = [entry, ...room.logs].slice(0, 10);
 }
 
 function setCallout(
@@ -141,7 +211,7 @@ function clampHp(hp: number): number {
 }
 
 function clampMaxPlayers(n: number): number {
-  return Math.max(2, Math.min(4, Math.round(n || 2)));
+  return Math.max(MIN_PLAYERS, Math.min(MAX_PLAYERS, Math.round(n || 4)));
 }
 
 function setupRound(room: InternalRoom, roundNum: number, starterId: number) {
@@ -170,35 +240,37 @@ function setupRound(room: InternalRoom, roundNum: number, starterId: number) {
   const aliveIds = getAlivePlayerIds(room.players);
   room.activePlayer = aliveIds.includes(starterId)
     ? starterId
-    : aliveIds[0] ?? 0;
+    : aliveIds[0] ?? room.hostPlayerId;
 
   pushLog(
     room,
     "Meja",
-    `Ronde ${roundNum}: ${generated.liveCount} LIVE · ${generated.blankCount} BLANK dimuat (+2 item).`,
+    `Ronde ${roundNum}: ${generated.liveCount} LIVE · ${generated.blankCount} BLANK dimuat (+2 alat).`,
     "system"
   );
 
-  room.pending = {
-    at: Date.now() + 1850,
-    kind: "spin_start",
-  };
+  room.pending = { at: Date.now() + 1850, kind: "spin_start" };
   room.updatedAt = Date.now();
+  schedulePendingFlush(room);
 }
 
-function advancePending(room: InternalRoom) {
+function advancePending(room: InternalRoom): boolean {
   const now = Date.now();
+  let changed = false;
   let guard = 0;
   while (room.pending && now >= room.pending.at && guard < 5) {
     guard += 1;
+    changed = true;
     const step = room.pending;
     room.pending = null;
+    clearPendingTimer(room);
 
     if (step.kind === "spin_start") {
       room.isSpinning = true;
       room.rotationDeg = 720;
       room.pending = { at: now + 1050, kind: "play_start" };
       room.updatedAt = now;
+      schedulePendingFlush(room);
       continue;
     }
 
@@ -227,13 +299,13 @@ function advancePending(room: InternalRoom) {
     if (step.kind === "after_shot") {
       const aliveIds = getAlivePlayerIds(room.players);
       if (aliveIds.length <= 1) {
-        const winner = aliveIds[0] ?? 0;
+        const winner = aliveIds[0] ?? room.hostPlayerId;
         room.winnerId = winner;
         room.status = "gameover";
         room.phase = "gameover";
         pushLog(
           room,
-          room.players[winner]?.name ?? "Pemain",
+          room.players.find((p) => p.id === winner)?.name ?? "Pemain",
           "Memenangkan duel!",
           "system"
         );
@@ -257,6 +329,7 @@ function advancePending(room: InternalRoom) {
           roundStarterId: nextStarter,
         };
         room.updatedAt = now;
+        schedulePendingFlush(room);
         continue;
       }
 
@@ -267,7 +340,6 @@ function advancePending(room: InternalRoom) {
         continue;
       }
 
-      // Advance clockwise, respecting Tuas (skipped)
       let nextId = getNextAlivePlayerId(room.players, shooterId);
       let skipGuard = 0;
       while (skipGuard < room.players.length) {
@@ -276,12 +348,7 @@ function advancePending(room: InternalRoom) {
         if (candidate && candidate.skipped) {
           candidate.skipped = false;
           setCallout(room, `${candidate.name} TER-SKIP!`, "warn");
-          pushLog(
-            room,
-            candidate.name,
-            "Giliran dilewati (Tuas).",
-            "warn"
-          );
+          pushLog(room, candidate.name, "Giliran dilewati (Tuas).", "warn");
           nextId = getNextAlivePlayerId(room.players, nextId);
           continue;
         }
@@ -293,6 +360,7 @@ function advancePending(room: InternalRoom) {
       room.updatedAt = now;
     }
   }
+  return changed;
 }
 
 export function serializeRoom(
@@ -308,6 +376,7 @@ export function serializeRoom(
   return {
     code: room.code,
     status: room.status,
+    isPublic: room.isPublic,
     hostPlayerId: room.hostPlayerId,
     maxPlayers: room.maxPlayers,
     maxHp: room.maxHp,
@@ -333,6 +402,7 @@ export function serializeRoom(
     isSpinning: room.isSpinning,
     winnerId: room.winnerId,
     logs: [...room.logs],
+    chat: [...room.chat],
     lastCallout: room.lastCallout ? { ...room.lastCallout } : null,
     lastShot: room.lastShot ? { ...room.lastShot } : null,
     myPeek,
@@ -341,24 +411,49 @@ export function serializeRoom(
   };
 }
 
+export function listPublicRooms(): PublicRoomListing[] {
+  cleanupExpired();
+  const list: PublicRoomListing[] = [];
+  for (const room of getStore().values()) {
+    if (!room.isPublic || room.status !== "waiting") continue;
+    if (room.players.length >= room.maxPlayers) continue;
+    const host =
+      room.players.find((p) => p.id === room.hostPlayerId) ?? room.players[0];
+    list.push({
+      code: room.code,
+      hostName: host?.name ?? "Host",
+      playerCount: room.players.length,
+      maxPlayers: room.maxPlayers,
+      maxHp: room.maxHp,
+      createdAt: room.createdAt,
+    });
+  }
+  return list.sort((a, b) => b.createdAt - a.createdAt);
+}
+
 export function createRoom(params: {
   hostName: string;
   maxPlayers: number;
   maxHp: number;
+  isPublic?: boolean;
 }) {
   cleanupExpired();
   const code = generateCode();
   const cleanName = params.hostName.trim().slice(0, 18) || "Host";
   const maxPlayers = clampMaxPlayers(params.maxPlayers);
   const maxHp = clampHp(params.maxHp);
+  const isPublic = params.isPublic !== false;
   const token = crypto.randomBytes(16).toString("hex");
+  const now = Date.now();
 
-  const host = createInitialPlayer(0, cleanName, false, maxHp);
+  const host = createInitialPlayer(0, cleanName, maxHp, true);
 
   const room: InternalRoom = {
     code,
     status: "waiting",
+    isPublic,
     hostPlayerId: 0,
+    nextPlayerId: 1,
     maxPlayers,
     maxHp,
     phase: "lobby",
@@ -376,13 +471,16 @@ export function createRoom(params: {
     isSpinning: false,
     winnerId: null,
     logs: [],
+    chat: [],
     lastCallout: null,
     lastShot: null,
     privatePeeks: {},
     privateWalkie: {},
     pending: null,
+    pendingTimer: null,
     seq: 0,
-    updatedAt: Date.now(),
+    createdAt: now,
+    updatedAt: now,
   };
 
   getStore().set(code, room);
@@ -406,13 +504,16 @@ export function joinRoom(codeRaw: string, playerName: string) {
     return { error: "Room sudah penuh.", status: 409 as const };
   }
 
-  const playerId = room.players.length;
-  const cleanName = playerName.trim().slice(0, 18) || `Pemain ${playerId + 1}`;
+  const playerId = room.nextPlayerId;
+  room.nextPlayerId += 1;
+  const cleanName =
+    playerName.trim().slice(0, 18) || `Pemain ${room.players.length + 1}`;
   const token = crypto.randomBytes(16).toString("hex");
-  room.players.push(createInitialPlayer(playerId, cleanName, false, room.maxHp));
+  room.players.push(createInitialPlayer(playerId, cleanName, room.maxHp, false));
   room.tokens[playerId] = token;
   room.updatedAt = Date.now();
   pushLog(room, cleanName, "Bergabung ke room.", "system");
+  notifyRoom(code);
 
   return {
     roomCode: code,
@@ -444,6 +545,139 @@ export function getRoomState(
   };
 }
 
+export function togglePlayerReady(
+  codeRaw: string,
+  playerId: number,
+  token: string,
+  ready?: boolean
+) {
+  const code = codeRaw.trim().toUpperCase();
+  const room = getStore().get(code);
+  if (!room) return { error: "Room tidak ditemukan.", status: 404 as const };
+  if (room.tokens[playerId] !== token) {
+    return { error: "Autentikasi tidak valid.", status: 403 as const };
+  }
+  if (room.status !== "waiting") {
+    return { error: "Pertandingan sudah dimulai.", status: 409 as const };
+  }
+  const player = room.players.find((p) => p.id === playerId);
+  if (!player) return { error: "Pemain tidak ditemukan.", status: 404 as const };
+  if (player.id === room.hostPlayerId) {
+    player.ready = true;
+  } else {
+    player.ready = ready !== undefined ? ready : !player.ready;
+  }
+  room.updatedAt = Date.now();
+  notifyRoom(code);
+  return { state: serializeRoom(room, playerId) };
+}
+
+export function leaveRoom(codeRaw: string, playerId: number, token: string) {
+  const code = codeRaw.trim().toUpperCase();
+  const room = getStore().get(code);
+  if (!room) return { ok: true };
+  if (room.tokens[playerId] !== token) {
+    return { error: "Autentikasi tidak valid.", status: 403 as const };
+  }
+
+  const idx = room.players.findIndex((p) => p.id === playerId);
+  if (idx === -1) return { ok: true };
+  const [removed] = room.players.splice(idx, 1);
+  delete room.tokens[playerId];
+  delete room.privatePeeks[playerId];
+  delete room.privateWalkie[playerId];
+
+  if (room.players.length === 0) {
+    clearPendingTimer(room);
+    getStore().delete(code);
+    getListenerMap().delete(code);
+    return { ok: true };
+  }
+
+  if (room.hostPlayerId === playerId) {
+    room.hostPlayerId = room.players[0].id;
+    room.players[0].ready = true;
+  }
+
+  if (room.status === "playing") {
+    const aliveIds = getAlivePlayerIds(room.players);
+    if (aliveIds.length <= 1) {
+      room.winnerId = aliveIds[0] ?? room.hostPlayerId;
+      room.status = "gameover";
+      room.phase = "gameover";
+      clearPendingTimer(room);
+      room.pending = null;
+    } else if (room.activePlayer === playerId) {
+      room.activePlayer = aliveIds[0];
+    }
+  }
+
+  pushLog(room, removed.name, "Meninggalkan room.", "warn");
+  room.updatedAt = Date.now();
+  notifyRoom(code);
+  return { ok: true };
+}
+
+export function kickPlayerFromRoom(
+  codeRaw: string,
+  hostId: number,
+  token: string,
+  targetPlayerId: number
+) {
+  const code = codeRaw.trim().toUpperCase();
+  const room = getStore().get(code);
+  if (!room) return { error: "Room tidak ditemukan.", status: 404 as const };
+  if (room.tokens[hostId] !== token || hostId !== room.hostPlayerId) {
+    return { error: "Hanya host yang dapat mengeluarkan pemain.", status: 403 as const };
+  }
+  if (room.status !== "waiting") {
+    return { error: "Tidak bisa mengeluarkan pemain saat game berlangsung.", status: 409 as const };
+  }
+  if (targetPlayerId === hostId) {
+    return { error: "Host tidak bisa mengeluarkan diri sendiri.", status: 400 as const };
+  }
+  const idx = room.players.findIndex((p) => p.id === targetPlayerId);
+  if (idx === -1) return { error: "Pemain tidak ditemukan.", status: 404 as const };
+  const [removed] = room.players.splice(idx, 1);
+  delete room.tokens[targetPlayerId];
+  pushLog(room, removed.name, "Dikeluarkan oleh host.", "warn");
+  room.updatedAt = Date.now();
+  notifyRoom(code);
+  return { state: serializeRoom(room, hostId) };
+}
+
+export function sendRoomChat(
+  codeRaw: string,
+  playerId: number,
+  token: string,
+  textRaw: string
+) {
+  const code = codeRaw.trim().toUpperCase();
+  const room = getStore().get(code);
+  if (!room) return { error: "Room tidak ditemukan.", status: 404 as const };
+  if (room.tokens[playerId] !== token) {
+    return { error: "Autentikasi tidak valid.", status: 403 as const };
+  }
+  const sender = room.players.find((p) => p.id === playerId);
+  if (!sender) return { error: "Pemain tidak ditemukan.", status: 404 as const };
+  const text = textRaw.trim().slice(0, 140);
+  if (!text) return { error: "Pesan kosong.", status: 400 as const };
+
+  room.chat = [
+    ...room.chat,
+    {
+      id: `chat-${nextSeq(room)}`,
+      playerId,
+      sender: sender.name,
+      text,
+      createdAt: Date.now(),
+    },
+  ].slice(-25);
+  room.updatedAt = Date.now();
+  notifyRoom(code);
+  return { state: serializeRoom(room, playerId) };
+}
+
 export function startRoomMatch(
   codeRaw: string,
   playerId: number,
@@ -459,11 +693,20 @@ export function startRoomMatch(
     return { error: "Hanya host yang dapat memulai permainan.", status: 403 as const };
   }
   if (room.players.length < 2) {
-    return { error: "Minimal 2 pemain untuk memulai.", status: 400 as const };
+    return { error: "Minimal 2 pemain asli untuk memulai.", status: 400 as const };
+  }
+  if (
+    room.status === "waiting" &&
+    room.players.some((p) => p.id !== room.hostPlayerId && !p.ready)
+  ) {
+    return {
+      error: "Semua pemain harus menekan Siap sebelum mulai.",
+      status: 400 as const,
+    };
   }
 
   room.players = room.players.map((p) =>
-    createInitialPlayer(p.id, p.name, false, room.maxHp)
+    createInitialPlayer(p.id, p.name, room.maxHp, p.id === room.hostPlayerId)
   );
   room.winnerId = null;
   room.logs = [];
@@ -471,7 +714,8 @@ export function startRoomMatch(
   room.lastShot = null;
   room.status = "playing";
 
-  setupRound(room, 1, 0);
+  setupRound(room, 1, room.players[0].id);
+  notifyRoom(code);
 
   return { state: serializeRoom(room, playerId) };
 }
@@ -518,6 +762,8 @@ export function performRoomAction(
       room.rotationDeg = 720;
       room.pending = { at: Date.now() + 1000, kind: "play_start" };
       room.updatedAt = Date.now();
+      schedulePendingFlush(room);
+      notifyRoom(code);
     }
     return { state: serializeRoom(room, playerId) };
   }
@@ -601,6 +847,8 @@ export function performRoomAction(
       keepTurn: isSelf && shell === "blank",
     };
     room.updatedAt = Date.now();
+    schedulePendingFlush(room);
+    notifyRoom(code);
     return { state: serializeRoom(room, playerId) };
   }
 
@@ -608,7 +856,7 @@ export function performRoomAction(
   const item = action.item;
   const idxInHand = actor.items.indexOf(item);
   if (idxInHand === -1) {
-    return { error: "Item tidak dimiliki.", status: 400 as const };
+    return { error: "Alat tidak dimiliki.", status: 400 as const };
   }
   const remaining = getRemainingCounts(room.chambers, room.currentIndex);
   if (
@@ -620,7 +868,10 @@ export function performRoomAction(
       remainingTotal: remaining.total,
     })
   ) {
-    return { error: `${ITEM_DEFS[item].name} tidak bisa dipakai sekarang.`, status: 400 as const };
+    return {
+      error: `${ITEM_DEFS[item].name} tidak bisa dipakai sekarang.`,
+      status: 400 as const,
+    };
   }
 
   actor.items.splice(idxInHand, 1);
@@ -650,19 +901,11 @@ export function performRoomAction(
         damage: 0,
         nonce: nextSeq(room),
       };
-      setCallout(
-        room,
-        `DIBUANG: ${popped === "live" ? "LIVE" : "BLANK"}`,
-        popped
-      );
-      pushLog(
-        room,
-        actor.name,
-        `Minum Soda → mengeluarkan ${popped.toUpperCase()}.`,
-        popped
-      );
+      setCallout(room, `DIBUANG: ${popped === "live" ? "LIVE" : "BLANK"}`, popped);
+      pushLog(room, actor.name, `Minum Soda → mengeluarkan ${popped.toUpperCase()}.`, popped);
       room.phase = "resolving";
       room.pending = { at: Date.now() + 800, kind: "after_eject" };
+      schedulePendingFlush(room);
     }
   } else if (item === "gloves") {
     const victim = room.players.find(
@@ -674,7 +917,6 @@ export function performRoomAction(
         p.items.some((it) => it !== "gloves")
     );
     if (!victim) {
-      // Restore item if invalid target
       actor.items.splice(idxInHand, 0, item);
       actor.stats.itemsUsed -= 1;
       return {
@@ -736,6 +978,7 @@ export function performRoomAction(
     setCallout(room, "JAM SAKU! PELURU DIACAK", "item");
     pushLog(room, actor.name, "Memakai Jam Saku (isi peluru diacak ulang).", "item");
     room.pending = { at: Date.now() + 1050, kind: "play_start" };
+    schedulePendingFlush(room);
   } else if (item === "walkie_talkie") {
     const intel = pickRandomRemainingShell(
       room.chambers,
@@ -755,5 +998,6 @@ export function performRoomAction(
   }
 
   room.updatedAt = Date.now();
+  notifyRoom(code);
   return { state: serializeRoom(room, playerId) };
 }

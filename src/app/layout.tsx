@@ -21,9 +21,9 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Gun Roulette — Tabletop Chamber Duel",
+  title: "Gun Roulette — Multiplayer Online (Non-NPC)",
   description:
-    "Game duel probabilitas revolver tabletop bergaya arcade: lawan AI Bot atau 2-Player lokal dengan item taktis dan animasi silinder.",
+    "Game duel probabilitas silinder revolver real-time untuk 2–6 pemain asli tanpa NPC/bot: room online, lobi terbuka, 8 alat taktis, dan 2–6 player lokal.",
 };
 
 export default function RootLayout({

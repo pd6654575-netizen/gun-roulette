@@ -1,6 +1,5 @@
 import type {
   ChamberState,
-  Difficulty,
   ItemDef,
   ItemId,
   PlayerState,
@@ -12,13 +11,16 @@ export const CYLINDER_SIZE = 6;
 export const MAX_ITEMS = 8;
 export const MIN_HP = 3;
 export const MAX_HP = 6;
+export const MIN_PLAYERS = 2;
+export const MAX_PLAYERS = 6;
 
 export const ITEM_DEFS: Record<ItemId, ItemDef> = {
   knife: {
     id: "knife",
     name: "Pisau",
     shortLabel: "2× DMG",
-    description: "Memberikan 2× damage pada tembakan LIVE berikutnya di giliran ini.",
+    description:
+      "Memberikan 2× damage pada tembakan LIVE berikutnya di giliran ini.",
   },
   magnifier: {
     id: "magnifier",
@@ -49,7 +51,8 @@ export const ITEM_DEFS: Record<ItemId, ItemDef> = {
     id: "lever",
     name: "Tuas",
     shortLabel: "Skip",
-    description: "Melewati giliran pemain selanjutnya (tersedia saat 3–6 pemain).",
+    description:
+      "Melewati giliran pemain selanjutnya (tersedia saat 3–6 pemain).",
     minPlayers: 3,
     maxPlayers: 6,
   },
@@ -63,7 +66,8 @@ export const ITEM_DEFS: Record<ItemId, ItemDef> = {
     id: "walkie_talkie",
     name: "Walkie Talkie",
     shortLabel: "Sinyal",
-    description: "Mengetahui 1 isi peluru secara acak beserta urutan slotnya.",
+    description:
+      "Mengetahui 1 isi peluru secara acak beserta urutan slotnya.",
   },
 };
 
@@ -115,26 +119,32 @@ export function generateRoundCylinder(
     liveCount = 2;
     blankCount = 2;
   } else if (round === 2) {
-    liveCount = 2;
+    liveCount = playerCount >= 5 ? 3 : 2;
     blankCount = 2;
   } else {
     const presets: Array<[number, number]> =
-      playerCount >= 3
+      playerCount >= 5
         ? [
-            [2, 2],
-            [2, 3],
             [3, 2],
             [3, 3],
             [4, 2],
           ]
-        : [
-            [2, 2],
-            [2, 3],
-            [3, 2],
-            [3, 3],
-            [2, 4],
-            [4, 2],
-          ];
+        : playerCount >= 3
+          ? [
+              [2, 2],
+              [2, 3],
+              [3, 2],
+              [3, 3],
+              [4, 2],
+            ]
+          : [
+              [2, 2],
+              [2, 3],
+              [3, 2],
+              [3, 3],
+              [2, 4],
+              [4, 2],
+            ];
     const pick = presets[Math.floor(Math.random() * presets.length)];
     [liveCount, blankCount] = pick;
   }
@@ -243,18 +253,18 @@ export function pickRandomRemainingShell(
 export function createInitialPlayer(
   id: number,
   name: string,
-  isBot: boolean,
-  maxHp: number
+  maxHp: number,
+  ready = false
 ): PlayerState {
   return {
     id,
     name,
-    isBot,
     hp: maxHp,
     maxHp,
     items: [],
     skipped: false,
     eliminated: false,
+    ready,
     stats: {
       shotsFired: 0,
       liveHitsDealt: 0,
@@ -275,9 +285,10 @@ export function getNextAlivePlayerId(
   fromId: number
 ): number {
   const n = players.length;
+  const startIdx = players.findIndex((p) => p.id === fromId);
+  if (startIdx === -1) return players.find((p) => p.hp > 0 && !p.eliminated)?.id ?? fromId;
   for (let step = 1; step <= n; step++) {
-    const candidateIdx = (fromId + step) % n;
-    const candidate = players[candidateIdx];
+    const candidate = players[(startIdx + step) % n];
     if (candidate && candidate.hp > 0 && !candidate.eliminated) {
       return candidate.id;
     }
@@ -318,178 +329,4 @@ export function isItemDisabledForPlayer(params: {
     return !nextPlayer || nextPlayer.id === actor.id || nextPlayer.skipped;
   }
   return false;
-}
-
-export type BotDecision =
-  | { type: "item"; item: ItemId; targetPlayerId?: number; itemIndex?: number }
-  | { type: "shoot"; target: "self" | "rival"; targetPlayerId?: number };
-
-export function decideBotAction(params: {
-  difficulty: Difficulty;
-  bot: PlayerState;
-  rival: PlayerState;
-  liveRemaining: number;
-  blankRemaining: number;
-  knownNext: Shell | null;
-  overchargeActive: boolean;
-}): BotDecision {
-  const {
-    difficulty,
-    bot,
-    rival,
-    liveRemaining,
-    blankRemaining,
-    knownNext,
-    overchargeActive,
-  } = params;
-  const total = liveRemaining + blankRemaining;
-  const liveChance = total > 0 ? liveRemaining / total : 0;
-  const has = (item: ItemId) => bot.items.includes(item);
-
-  // Heal when hurt
-  if (has("medicine") && bot.hp < bot.maxHp) {
-    if (difficulty === "rookie" && bot.hp <= 2 && Math.random() < 0.7) {
-      return { type: "item", item: "medicine" };
-    }
-    if (difficulty !== "rookie" && (bot.hp <= 2 || Math.random() < 0.6)) {
-      return { type: "item", item: "medicine" };
-    }
-  }
-
-  // Known shell plays
-  if (knownNext === "live") {
-    if (
-      has("knife") &&
-      !overchargeActive &&
-      rival.hp >= 2 &&
-      difficulty !== "rookie"
-    ) {
-      return { type: "item", item: "knife" };
-    }
-    if (has("knife") && !overchargeActive && Math.random() < 0.75) {
-      return { type: "item", item: "knife" };
-    }
-    return { type: "shoot", target: "rival", targetPlayerId: rival.id };
-  }
-
-  if (knownNext === "blank") {
-    return { type: "shoot", target: "self", targetPlayerId: bot.id };
-  }
-
-  // Certainty checks when unknown
-  if (liveChance === 1) {
-    if (has("knife") && !overchargeActive && rival.hp >= 2) {
-      return { type: "item", item: "knife" };
-    }
-    return { type: "shoot", target: "rival", targetPlayerId: rival.id };
-  }
-  if (liveChance === 0) {
-    return { type: "shoot", target: "self", targetPlayerId: bot.id };
-  }
-
-  // Steal high-value item with Sarung Tangan (cannot steal another Sarung Tangan)
-  if (
-    has("gloves") &&
-    rival.items.some((it) => it !== "gloves") &&
-    difficulty !== "rookie"
-  ) {
-    const priority: ItemId[] = [
-      "magnifier",
-      "knife",
-      "medicine",
-      "soda",
-      "walkie_talkie",
-      "pocket_watch",
-      "lever",
-    ];
-    let bestIdx = -1;
-    let bestRank = 999;
-    rival.items.forEach((it, idx) => {
-      const rank = priority.indexOf(it);
-      if (rank !== -1 && rank < bestRank) {
-        bestRank = rank;
-        bestIdx = idx;
-      }
-    });
-    if (bestIdx !== -1 && (difficulty === "high_roller" || Math.random() < 0.65)) {
-      return {
-        type: "item",
-        item: "gloves",
-        targetPlayerId: rival.id,
-        itemIndex: bestIdx,
-      };
-    }
-  }
-
-  // Gather info first with Kaca Pembesar
-  if (has("magnifier") && total > 1) {
-    const chanceToUse =
-      difficulty === "high_roller" ? 0.95 : difficulty === "sharp" ? 0.8 : 0.45;
-    if (Math.random() < chanceToUse) {
-      return { type: "item", item: "magnifier" };
-    }
-  }
-
-  // Walkie Talkie intel
-  if (has("walkie_talkie") && total > 1) {
-    const chanceToUse =
-      difficulty === "high_roller" ? 0.8 : difficulty === "sharp" ? 0.65 : 0.35;
-    if (Math.random() < chanceToUse) {
-      return { type: "item", item: "walkie_talkie" };
-    }
-  }
-
-  // Soda to eject risky ambiguous shell
-  if (has("soda") && total >= 2 && difficulty !== "rookie") {
-    if (
-      (liveChance >= 0.5 && liveChance < 0.8 && !overchargeActive && bot.hp <= 2) ||
-      (difficulty === "high_roller" && liveChance === 0.5 && Math.random() < 0.4)
-    ) {
-      return { type: "item", item: "soda" };
-    }
-  }
-
-  // Aggressive Knife on high odds
-  if (
-    has("knife") &&
-    !overchargeActive &&
-    rival.hp >= 2 &&
-    liveChance >= (difficulty === "high_roller" ? 0.65 : 0.72)
-  ) {
-    return { type: "item", item: "knife" };
-  }
-
-  // Pocket Watch shuffle
-  if (has("pocket_watch") && total >= 2 && liveChance >= 0.6 && difficulty === "rookie") {
-    if (Math.random() < 0.35) {
-      return { type: "item", item: "pocket_watch" };
-    }
-  }
-
-  // Choose target
-  if (difficulty === "rookie") {
-    const shootRival = liveChance >= 0.5 ? Math.random() < 0.8 : Math.random() < 0.35;
-    return {
-      type: "shoot",
-      target: shootRival ? "rival" : "self",
-      targetPlayerId: shootRival ? rival.id : bot.id,
-    };
-  }
-
-  if (difficulty === "sharp") {
-    const shootRival = liveChance >= 0.5;
-    return {
-      type: "shoot",
-      target: shootRival ? "rival" : "self",
-      targetPlayerId: shootRival ? rival.id : bot.id,
-    };
-  }
-
-  const threshold = overchargeActive ? 0.34 : bot.hp <= 1 ? 0.35 : 0.48;
-  const shootRival = liveChance >= threshold;
-  return {
-    type: "shoot",
-    target: shootRival ? "rival" : "self",
-    targetPlayerId: shootRival ? rival.id : bot.id,
-  };
 }

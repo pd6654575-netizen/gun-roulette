@@ -1,19 +1,25 @@
-# Gun Roulette
+# Gun Roulette — Multiplayer Online (Non-NPC)
 
-Game duel probabilitas silinder revolver bergaya **tabletop arcade** yang dibangun dengan **Next.js (App Router)**, **TypeScript**, dan **Tailwind CSS v4**.
+Game duel probabilitas silinder revolver bergaya **tabletop arcade** untuk **2–6 pemain asli** tanpa NPC/bot, dibangun dengan **Next.js (App Router)**, **TypeScript**, dan **Tailwind CSS v4**.
 
-## Menu Utama & Mode Permainan
+## Fitur Utama
 
-1. **Play a Game**
-   - **Vs Dealer** — Duel solo melawan AI (`Rookie`, `Sharp`, `High Roller`) dengan pilihan **3–6 HP**
-   - **2–4 Player Lokal** — Pass & Play dalam 1 layar dengan nama pemain kustom dan **3–6 HP**
-   - **Multiplayer Online** — Room berbasis kode 5 karakter (`/api/rooms`) untuk **2–4 pemain** dengan server authoritative (intel rahasia tidak bocor ke pemain lain)
+- **100% Non-NPC (Tanpa Bot/Dealer)** — semua pemain adalah manusia asli.
+- **Multiplayer Online Real-Time (SSE + Fallback Polling)**
+  - **Lobi Room Terbuka** (`GET /api/rooms`) — lihat & gabung room publik yang sedang menunggu
+  - **Buat Room Publik / Privat** untuk **2–6 pemain** dan **3–6 HP**
+  - **Kode Room & Link Undangan** (`/?room=ABCDE`) sekali klik
+  - **Sistem Siap (`Ready`), Keluar Room, & Kick** oleh host
+  - **Obrolan Meja** (*quick phrases* & pesan singkat real-time)
+  - **Reconnect Otomatis** saat tab di-refresh (`sessionStorage`)
+  - **Server Authoritative** — urutan peluru & intel rahasia (*Kaca Pembesar* / *Walkie Talkie*) tidak pernah bocor ke pemain lain
+- **2–6 Player Lokal (Pass & Play)** dalam 1 layar dengan nama kustom.
+- **8 Slot Alat Simetris** (`4` sisi kiri `1–4` & `4` sisi kanan `5–8`).
+- **Efek Suara Web Audio**: bunyi tembakan peluru asli (`live`), bunyi peluru kosong (`blank`), bunyi mengeluarkan peluru asli/kosong via Minum Soda (`ejectLive` / `ejectBlank`), klik UI mekanis, dan konfirmasi mulai.
 
-> **Catatan Multiplayer Online:** Store room saat ini berjalan *in-memory* pada proses server Next.js, sehingga langsung siap dipakai lintas tab/browser pada satu server Node.js. Untuk deployment serverless multi-instance, hubungkan ke Redis atau database eksternal.
+> **Catatan Backend Online:** Store room berjalan *in-memory* pada server Node.js Next.js (langsung jalan di lokal, LAN Wi-Fi, atau 1 VPS Node.js tanpa setup database). Untuk deployment serverless multi-instance, hubungkan ke Redis atau database eksternal.
 
 ## Daftar Alat (8 Item)
-
-Tiap ronde baru, semua pemain aktif menerima **2 alat acak** (maks. 8 slot: **4 sisi kiri & 4 sisi kanan**):
 
 | Alat | Efek |
 | --- | --- |
@@ -22,7 +28,7 @@ Tiap ronde baru, semua pemain aktif menerima **2 alat acak** (maks. 8 slot: **4 
 | **Minum Soda** | Mengeluarkan peluru saat ini tanpa ditembakkan |
 | **Sarung Tangan** | Mengambil 1 alat milik pemain lain *(tidak bisa mengambil Sarung Tangan)* |
 | **Obat** | Menyembuhkan `+1 HP` |
-| **Tuas** | Skip giliran pemain selanjutnya *(muncul saat 3–6 pemain)* |
+| **Tuas** | Skip giliran pemain selanjutnya *(aktif saat 3–6 pemain)* |
 | **Jam Saku** | Mengacak ulang isi peluru yang masih tersisa |
 | **Walkie Talkie** | Mengetahui 1 isi peluru secara acak beserta urutan slotnya |
 
@@ -30,7 +36,7 @@ Tiap ronde baru, semua pemain aktif menerima **2 alat acak** (maks. 8 slot: **4 
 
 - `A` — Tembak target lawan
 - `S` — Uji diri sendiri (`BLANK` → +1 giliran)
-- `M` — Mute / Unmute efek suara Web Audio
+- `M` — Mute / Unmute efek suara
 - `R` — Rematch saat pertandingan selesai
 
 ## Menjalankan Secara Lokal
@@ -40,13 +46,4 @@ npm install
 npm run dev
 ```
 
-Buka [http://localhost:3000](http://localhost:3000) di browser.
-
-## Skrip
-
-```bash
-npm run dev        # Server development
-npm run build      # Build produksi
-npm run start      # Jalankan hasil build
-npm run typecheck  # Validasi TypeScript
-```
+Buka [http://localhost:3000](http://localhost:3000) di browser (atau gunakan alamat LAN yang ditampilkan di terminal untuk main bareng dari HP/laptop lain di Wi-Fi yang sama).
