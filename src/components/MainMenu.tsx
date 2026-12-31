@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
+  Bot,
   Crosshair,
   Globe,
+  GraduationCap,
   HelpCircle,
   Loader2,
   Lock,
@@ -15,7 +17,7 @@ import {
   Users,
 } from "lucide-react";
 import { sound } from "@/lib/sound";
-import type { GameMode, PublicRoomListing } from "@/lib/types";
+import type { Difficulty, GameMode, PublicRoomListing } from "@/lib/types";
 
 interface MainMenuProps {
   initialRoomCode?: string;
@@ -24,6 +26,8 @@ interface MainMenuProps {
     playerCount: number;
     playerNames: string[];
   }) => void;
+  onStartDealer: (config: { maxHp: number; difficulty: Difficulty }) => void;
+  onStartTutorial: () => void;
   onCreateOnline: (config: {
     hostName: string;
     maxPlayers: number;
@@ -35,28 +39,37 @@ interface MainMenuProps {
     playerName: string;
   }) => Promise<string | null>;
   onOpenRules: () => void;
+  onScreenChange?: (screen: "home" | "modes") => void;
 }
 
 const HP_LIST = [3, 4, 5, 6] as const;
 const PLAYER_COUNTS = [2, 3, 4, 5, 6] as const;
 
+const DEALER_LEVELS: Record<Difficulty, { label: string; desc: string }> = {
+  rookie: { label: "Santai", desc: "Cocok pemula" },
+  sharp: { label: "Sedang", desc: "Hitung peluang" },
+  high_roller: { label: "Sulit", desc: "Agresif & taktis" },
+};
+
 export function MainMenu({
   initialRoomCode = "",
   onStartLocal,
+  onStartDealer,
+  onStartTutorial,
   onCreateOnline,
   onJoinOnline,
   onOpenRules,
+  onScreenChange,
 }: MainMenuProps) {
   const [screen, setScreen] = useState<"home" | "modes">(
     initialRoomCode ? "modes" : "home"
   );
   const [mode, setMode] = useState<GameMode>("online");
   const [hp, setHp] = useState<number>(4);
+  const [dealerLevel, setDealerLevel] = useState<Difficulty>("sharp");
 
   // Online options
-  const [onlineTab, setOnlineTab] = useState<"create" | "join">(
-    initialRoomCode ? "join" : "join"
-  );
+  const [onlineTab, setOnlineTab] = useState<"create" | "join">("join");
   const [onlineName, setOnlineName] = useState<string>("");
   const [onlineMaxPlayers, setOnlineMaxPlayers] = useState<number>(4);
   const [isPublic, setIsPublic] = useState<boolean>(true);
@@ -77,7 +90,15 @@ export function MainMenu({
     "Pemain 6",
   ]);
 
-  // Restore saved nickname smoothly
+  const changeScreen = (next: "home" | "modes") => {
+    setScreen(next);
+    onScreenChange?.(next);
+  };
+
+  useEffect(() => {
+    onScreenChange?.(screen);
+  }, [onScreenChange, screen]);
+
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem("gr_nickname");
@@ -137,6 +158,16 @@ export function MainMenu({
     setOnlineError(null);
     sound.start();
 
+    if (mode === "tutorial") {
+      onStartTutorial();
+      return;
+    }
+
+    if (mode === "dealer") {
+      onStartDealer({ maxHp: hp, difficulty: dealerLevel });
+      return;
+    }
+
     if (mode === "local") {
       onStartLocal({
         maxHp: hp,
@@ -176,7 +207,7 @@ export function MainMenu({
 
         <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.2em] text-emerald-200">
           <Swords className="h-3.5 w-3.5" />
-          100% Pemain Asli · Tanpa NPC
+          Online Non-NPC · Mode Latihan
         </div>
 
         <h2 className="mt-4 font-display text-4xl font-extrabold tracking-[0.12em] text-amber-100 sm:text-5xl">
@@ -186,10 +217,10 @@ export function MainMenu({
         </h2>
 
         <p className="mt-3 max-w-sm text-sm leading-relaxed text-stone-400">
-          Duel probabilitas real-time untuk <strong className="text-stone-200">2–6 pemain</strong>.
-          Hitung peluru <span className="text-red-300">LIVE</span> &{" "}
-          <span className="text-sky-300">BLANK</span>, pakai 8 alat taktis, dan
-          adu nyali dengan teman tanpa bot.
+          Duel probabilitas real-time untuk{" "}
+          <strong className="text-stone-200">2–6 pemain asli</strong>. Baru mulai?
+          Klik <span className="text-amber-300">Tur Singkat</span> di pojok kanan
+          atas atau coba <span className="text-emerald-300">Mode Latihan</span>.
         </p>
 
         <button
@@ -197,7 +228,7 @@ export function MainMenu({
           data-sfx="custom"
           onClick={() => {
             sound.start();
-            setScreen("modes");
+            changeScreen("modes");
           }}
           className="mt-8 flex w-full max-w-xs items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 px-8 py-4 font-display text-base font-bold tracking-[0.16em] text-stone-950 shadow-[0_12px_32px_rgba(212,162,76,0.35)] transition hover:brightness-110 active:scale-[0.98]"
         >
@@ -205,25 +236,39 @@ export function MainMenu({
           PLAY A GAME
         </button>
 
-        <button
-          type="button"
-          onClick={onOpenRules}
-          className="mt-3 inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium text-stone-400 transition hover:text-amber-200"
-        >
-          <HelpCircle className="h-4 w-4" />
-          Aturan & Daftar 8 Alat
-        </button>
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            data-sfx="custom"
+            onClick={() => {
+              sound.start();
+              onStartTutorial();
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-black/35 px-3.5 py-2 text-xs font-medium text-emerald-200 transition hover:border-emerald-400/50 hover:bg-emerald-500/10"
+          >
+            <GraduationCap className="h-4 w-4" />
+            Mode Latihan
+          </button>
+          <button
+            type="button"
+            onClick={onOpenRules}
+            className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium text-stone-400 transition hover:text-amber-200"
+          >
+            <HelpCircle className="h-4 w-4" />
+            Aturan & 8 Alat
+          </button>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="brass-card w-full max-w-xl rounded-3xl p-6 sm:p-7">
+    <div className="brass-card w-full max-w-2xl rounded-3xl p-6 sm:p-7">
       <div className="flex items-center justify-between">
         <button
           type="button"
           onClick={() => {
-            setScreen("home");
+            changeScreen("home");
             setOnlineError(null);
           }}
           className="inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-black/35 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:border-amber-500/40 hover:text-amber-100"
@@ -236,15 +281,15 @@ export function MainMenu({
         </span>
       </div>
 
-      {/* Mode selector (Online-first, zero NPC) */}
-      <div className="mt-4 grid grid-cols-2 gap-2.5">
+      {/* 4 Mode Cards: Online (Non-NPC), 2-6P Lokal, Latihan vs Dealer, Mode Latihan */}
+      <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <button
           type="button"
           onClick={() => {
             setMode("online");
             setOnlineError(null);
           }}
-          className={`flex flex-col items-start gap-1.5 rounded-2xl border p-3.5 text-left transition ${
+          className={`flex flex-col items-start gap-1.5 rounded-2xl border p-3 text-left transition ${
             mode === "online"
               ? "border-amber-400/80 bg-amber-500/12 text-amber-100 shadow-[0_0_24px_rgba(212,162,76,0.14)]"
               : "border-stone-800 bg-black/35 text-stone-300 hover:border-stone-600"
@@ -252,15 +297,13 @@ export function MainMenu({
         >
           <div className="flex w-full items-center justify-between">
             <Globe className="h-5 w-5 text-amber-300" />
-            <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-200 uppercase">
+            <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-emerald-200 uppercase">
               Utama
             </span>
           </div>
           <div>
-            <div className="text-sm font-bold">Multiplayer Online</div>
-            <div className="text-[11px] text-stone-400">
-              2–6 pemain real-time · Non-NPC
-            </div>
+            <div className="text-xs font-bold sm:text-sm">Multiplayer Online</div>
+            <div className="text-[10.5px] text-stone-400">2–6P · Non-NPC</div>
           </div>
         </button>
 
@@ -270,7 +313,7 @@ export function MainMenu({
             setMode("local");
             setOnlineError(null);
           }}
-          className={`flex flex-col items-start gap-1.5 rounded-2xl border p-3.5 text-left transition ${
+          className={`flex flex-col items-start gap-1.5 rounded-2xl border p-3 text-left transition ${
             mode === "local"
               ? "border-amber-400/80 bg-amber-500/12 text-amber-100 shadow-[0_0_24px_rgba(212,162,76,0.14)]"
               : "border-stone-800 bg-black/35 text-stone-300 hover:border-stone-600"
@@ -278,17 +321,107 @@ export function MainMenu({
         >
           <Users className="h-5 w-5 text-amber-300" />
           <div>
-            <div className="text-sm font-bold">2–6 Player Lokal</div>
-            <div className="text-[11px] text-stone-400">
-              Pass & play 1 layar · Non-NPC
-            </div>
+            <div className="text-xs font-bold sm:text-sm">2–6 Player Lokal</div>
+            <div className="text-[10.5px] text-stone-400">Pass & play 1 layar</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setMode("dealer");
+            setOnlineError(null);
+          }}
+          className={`flex flex-col items-start gap-1.5 rounded-2xl border p-3 text-left transition ${
+            mode === "dealer"
+              ? "border-amber-400/80 bg-amber-500/12 text-amber-100 shadow-[0_0_24px_rgba(212,162,76,0.14)]"
+              : "border-stone-800 bg-black/35 text-stone-300 hover:border-stone-600"
+          }`}
+        >
+          <div className="flex w-full items-center justify-between">
+            <Bot className="h-5 w-5 text-amber-300" />
+            <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-sky-200 uppercase">
+              Latihan
+            </span>
+          </div>
+          <div>
+            <div className="text-xs font-bold sm:text-sm">Vs Dealer</div>
+            <div className="text-[10.5px] text-stone-400">Latihan solo (AI)</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setMode("tutorial");
+            setOnlineError(null);
+          }}
+          className={`flex flex-col items-start gap-1.5 rounded-2xl border p-3 text-left transition ${
+            mode === "tutorial"
+              ? "border-emerald-400/80 bg-emerald-500/12 text-emerald-100 shadow-[0_0_24px_rgba(52,211,153,0.14)]"
+              : "border-stone-800 bg-black/35 text-stone-300 hover:border-stone-600"
+          }`}
+        >
+          <GraduationCap className="h-5 w-5 text-emerald-300" />
+          <div>
+            <div className="text-xs font-bold sm:text-sm">Mode Latihan</div>
+            <div className="text-[10.5px] text-stone-400">Panduan interaktif</div>
           </div>
         </button>
       </div>
 
       {/* Mode config */}
       <div className="mt-5 space-y-4">
-        {mode === "online" ? (
+        {mode === "tutorial" && (
+          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/25 p-4 text-sm text-stone-200">
+            <div className="flex items-center gap-2 font-semibold text-emerald-200">
+              <GraduationCap className="h-4 w-4" />
+              Panduan Cara Bermain (5 Langkah)
+            </div>
+            <p className="mt-1.5 text-xs leading-relaxed text-stone-300">
+              Kamu akan dipandu langsung di meja latihan melawan{" "}
+              <strong>Target Latihan</strong> (tidak membalas tembakan) untuk mencoba:
+            </p>
+            <ol className="mt-2.5 grid grid-cols-1 gap-1.5 font-mono text-[11px] text-stone-300 sm:grid-cols-2">
+              <li>1. Melihat peluru dengan Kaca Pembesar</li>
+              <li>2. Uji Diri saat BLANK (+1 giliran)</li>
+              <li>3. Mengaktifkan Pisau (2× DMG)</li>
+              <li>4. Tembak Lawan saat LIVE (2 DMG)</li>
+              <li>5. Memulihkan HP dengan Obat</li>
+            </ol>
+          </div>
+        )}
+
+        {mode === "dealer" && (
+          <div>
+            <label className="mb-2 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
+              Level Dealer (Latihan Solo)
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {(["rookie", "sharp", "high_roller"] as Difficulty[]).map((lvl) => (
+                <button
+                  key={lvl}
+                  type="button"
+                  onClick={() => setDealerLevel(lvl)}
+                  className={`rounded-xl border px-3 py-2.5 text-center transition ${
+                    dealerLevel === lvl
+                      ? "border-amber-400/75 bg-amber-500/12 text-amber-100"
+                      : "border-stone-800 bg-black/35 text-stone-400 hover:border-stone-600 hover:text-stone-200"
+                  }`}
+                >
+                  <div className="text-xs font-semibold">
+                    {DEALER_LEVELS[lvl].label}
+                  </div>
+                  <div className="mt-0.5 text-[10px] opacity-75">
+                    {DEALER_LEVELS[lvl].desc}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {mode === "online" && (
           <>
             <div className="grid grid-cols-2 gap-2 rounded-xl bg-black/40 p-1">
               <button
@@ -337,7 +470,6 @@ export function MainMenu({
 
             {onlineTab === "join" ? (
               <div className="space-y-3">
-                {/* Manual room code */}
                 <div>
                   <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
                     Kode Room (5 Karakter)
@@ -352,7 +484,6 @@ export function MainMenu({
                   />
                 </div>
 
-                {/* Live Public Rooms Browser */}
                 <div className="rounded-2xl border border-stone-800/90 bg-black/35 p-3">
                   <div className="mb-2 flex items-center justify-between">
                     <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-stone-400">
@@ -486,7 +617,9 @@ export function MainMenu({
               </div>
             )}
           </>
-        ) : (
+        )}
+
+        {mode === "local" && (
           <>
             <div>
               <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
@@ -540,8 +673,8 @@ export function MainMenu({
           </>
         )}
 
-        {/* Shared HP selector (3-6 HP) */}
-        {(mode !== "online" || onlineTab === "create") && (
+        {/* Shared HP selector (3-6 HP) for Dealer, Local, and Online Create */}
+        {mode !== "tutorial" && (mode !== "online" || onlineTab === "create") && (
           <div>
             <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
               HP Awal (3–6 HP)
@@ -580,6 +713,8 @@ export function MainMenu({
       >
         {onlineBusy ? (
           <Loader2 className="h-4 w-4 animate-spin" />
+        ) : mode === "tutorial" ? (
+          <GraduationCap className="h-4 w-4" />
         ) : (
           <Crosshair className="h-4 w-4" />
         )}
@@ -587,7 +722,11 @@ export function MainMenu({
           ? onlineTab === "create"
             ? "BUAT ROOM"
             : "GABUNG ROOM"
-          : "MULAI DUEL"}
+          : mode === "tutorial"
+            ? "MULAI MODE LATIHAN"
+            : mode === "dealer"
+              ? "LATIHAN VS DEALER"
+              : "MULAI DUEL"}
       </button>
     </div>
   );

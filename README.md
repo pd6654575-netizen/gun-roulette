@@ -4,8 +4,10 @@ Game duel probabilitas silinder revolver bergaya **tabletop arcade** untuk **2�
 
 ## Fitur Utama
 
-- **100% Non-NPC (Tanpa Bot/Dealer)** — semua pemain adalah manusia asli.
-- **Multiplayer Online Real-Time (SSE + Fallback Polling)**
+- **Tur Singkat (`pojok kanan atas`)** sebelum `PLAY A GAME`: 5 langkah visual menjelaskan tujuan, aksi, 8 alat, mode online/lokal, dan latihan.
+- **Mode Latihan (Interaktif)**: panduan langsung 5 langkah melawan *Target Latihan* (`Kaca Pembesar` → `Uji Diri` → `Pisau` → `Tembak Lawan` → `Obat`).
+- **Latihan vs Dealer**: duel solo melawan AI (`Santai`, `Sedang`, `Sulit`, `3–6 HP`) untuk latihan sebelum bermain online.
+- **Multiplayer Online (100% Non-NPC, Real-Time SSE + Fallback Polling)**
   - **Lobi Room Terbuka** (`GET /api/rooms`) — lihat & gabung room publik yang sedang menunggu
   - **Buat Room Publik / Privat** untuk **2–6 pemain** dan **3–6 HP**
   - **Kode Room & Link Undangan** (`/?room=ABCDE`) sekali klik

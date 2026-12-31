@@ -1,5 +1,6 @@
 import type {
   ChamberState,
+  Difficulty,
   ItemDef,
   ItemId,
   PlayerState,
@@ -254,7 +255,8 @@ export function createInitialPlayer(
   id: number,
   name: string,
   maxHp: number,
-  ready = false
+  ready = false,
+  isDealer = false
 ): PlayerState {
   return {
     id,
@@ -265,6 +267,7 @@ export function createInitialPlayer(
     skipped: false,
     eliminated: false,
     ready,
+    isDealer,
     stats: {
       shotsFired: 0,
       liveHitsDealt: 0,
@@ -329,4 +332,165 @@ export function isItemDisabledForPlayer(params: {
     return !nextPlayer || nextPlayer.id === actor.id || nextPlayer.skipped;
   }
   return false;
+}
+
+export type DealerDecision =
+  | { type: "item"; item: ItemId; targetPlayerId?: number; itemIndex?: number }
+  | { type: "shoot"; target: "self" | "rival" };
+
+/** Used strictly for optional solo Practice vs Dealer mode (online remains 100% Non-NPC) */
+export function decideDealerAction(params: {
+  difficulty: Difficulty;
+  dealer: PlayerState;
+  rival: PlayerState;
+  liveRemaining: number;
+  blankRemaining: number;
+  knownNext: Shell | null;
+  overchargeActive: boolean;
+}): DealerDecision {
+  const {
+    difficulty,
+    dealer,
+    rival,
+    liveRemaining,
+    blankRemaining,
+    knownNext,
+    overchargeActive,
+  } = params;
+  const total = liveRemaining + blankRemaining;
+  const liveChance = total > 0 ? liveRemaining / total : 0;
+  const has = (item: ItemId) => dealer.items.includes(item);
+
+  // Heal when hurt
+  if (has("medicine") && dealer.hp < dealer.maxHp) {
+    if (difficulty === "rookie" && dealer.hp <= 2 && Math.random() < 0.7) {
+      return { type: "item", item: "medicine" };
+    }
+    if (difficulty !== "rookie" && (dealer.hp <= 2 || Math.random() < 0.6)) {
+      return { type: "item", item: "medicine" };
+    }
+  }
+
+  // Known shell plays
+  if (knownNext === "live") {
+    if (has("knife") && !overchargeActive && rival.hp >= 2) {
+      if (difficulty !== "rookie" || Math.random() < 0.75) {
+        return { type: "item", item: "knife" };
+      }
+    }
+    return { type: "shoot", target: "rival" };
+  }
+
+  if (knownNext === "blank") {
+    return { type: "shoot", target: "self" };
+  }
+
+  // Certainty checks
+  if (liveChance === 1) {
+    if (has("knife") && !overchargeActive && rival.hp >= 2) {
+      return { type: "item", item: "knife" };
+    }
+    return { type: "shoot", target: "rival" };
+  }
+  if (liveChance === 0) {
+    return { type: "shoot", target: "self" };
+  }
+
+  // Steal non-gloves item with Sarung Tangan
+  if (
+    has("gloves") &&
+    rival.items.some((it) => it !== "gloves") &&
+    difficulty !== "rookie"
+  ) {
+    const priority: ItemId[] = [
+      "magnifier",
+      "knife",
+      "medicine",
+      "soda",
+      "walkie_talkie",
+      "pocket_watch",
+    ];
+    let bestIdx = -1;
+    let bestRank = 999;
+    rival.items.forEach((it, idx) => {
+      const rank = priority.indexOf(it);
+      if (rank !== -1 && rank < bestRank) {
+        bestRank = rank;
+        bestIdx = idx;
+      }
+    });
+    if (
+      bestIdx !== -1 &&
+      (difficulty === "high_roller" || Math.random() < 0.6)
+    ) {
+      return {
+        type: "item",
+        item: "gloves",
+        targetPlayerId: rival.id,
+        itemIndex: bestIdx,
+      };
+    }
+  }
+
+  // Gather info first
+  if (has("magnifier") && total > 1) {
+    const chance =
+      difficulty === "high_roller" ? 0.95 : difficulty === "sharp" ? 0.8 : 0.45;
+    if (Math.random() < chance) return { type: "item", item: "magnifier" };
+  }
+
+  if (has("walkie_talkie") && total > 1) {
+    const chance =
+      difficulty === "high_roller" ? 0.78 : difficulty === "sharp" ? 0.6 : 0.35;
+    if (Math.random() < chance) return { type: "item", item: "walkie_talkie" };
+  }
+
+  if (has("soda") && total >= 2 && difficulty !== "rookie") {
+    if (
+      (liveChance >= 0.5 && liveChance < 0.8 && !overchargeActive && dealer.hp <= 2) ||
+      (difficulty === "high_roller" && liveChance === 0.5 && Math.random() < 0.4)
+    ) {
+      return { type: "item", item: "soda" };
+    }
+  }
+
+  if (
+    has("knife") &&
+    !overchargeActive &&
+    rival.hp >= 2 &&
+    liveChance >= (difficulty === "high_roller" ? 0.65 : 0.72)
+  ) {
+    return { type: "item", item: "knife" };
+  }
+
+  if (
+    has("pocket_watch") &&
+    total >= 2 &&
+    liveChance >= 0.6 &&
+    difficulty === "rookie" &&
+    Math.random() < 0.35
+  ) {
+    return { type: "item", item: "pocket_watch" };
+  }
+
+  if (difficulty === "rookie") {
+    return {
+      type: "shoot",
+      target:
+        liveChance >= 0.5
+          ? Math.random() < 0.8
+            ? "rival"
+            : "self"
+          : Math.random() < 0.35
+            ? "rival"
+            : "self",
+    };
+  }
+
+  if (difficulty === "sharp") {
+    return { type: "shoot", target: liveChance >= 0.5 ? "rival" : "self" };
+  }
+
+  const threshold = overchargeActive ? 0.34 : dealer.hp <= 1 ? 0.35 : 0.48;
+  return { type: "shoot", target: liveChance >= threshold ? "rival" : "self" };
 }

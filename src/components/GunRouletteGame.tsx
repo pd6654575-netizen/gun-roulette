@@ -2,10 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Bot,
   Check,
   CheckCircle2,
+  Compass,
   Copy,
   Crosshair,
+  GraduationCap,
   HelpCircle,
   Home,
   Link2,
@@ -25,6 +28,7 @@ import {
 import {
   createInitialPlayer,
   dealItems,
+  decideDealerAction,
   generateRoundCylinder,
   getAlivePlayerIds,
   getNextAlivePlayerId,
@@ -40,6 +44,7 @@ import { sound } from "@/lib/sound";
 import type {
   CalloutState,
   ChamberState,
+  Difficulty,
   GameMode,
   GamePhase,
   ItemId,
@@ -52,11 +57,46 @@ import type {
 } from "@/lib/types";
 import { ItemRack } from "./ItemRack";
 import { MainMenu } from "./MainMenu";
+import { QuickTourModal } from "./QuickTourModal";
 import { RevolverCylinder } from "./RevolverCylinder";
 import { RoomChat } from "./RoomChat";
 import { RulesModal } from "./RulesModal";
 import { ShellTray } from "./ShellTray";
 import { StealItemModal } from "./StealItemModal";
+
+const TUTORIAL_STEPS = [
+  {
+    title: "Langkah 1/5 — Intip Peluru",
+    instruction:
+      "Klik alat Kaca Pembesar di slot Kiri untuk melihat isi peluru saat ini secara diam-diam.",
+  },
+  {
+    title: "Langkah 2/5 — Ambil Giliran Tambahan",
+    instruction:
+      "Peluru saat ini adalah BLANK! Klik tombol UJI DIRI [S] agar kamu aman & mendapat +1 giliran.",
+  },
+  {
+    title: "Langkah 3/5 — Gandakan Damage",
+    instruction:
+      "Sekarang slot berikutnya adalah LIVE. Klik alat Pisau untuk mengaktifkan 2× DMG!",
+  },
+  {
+    title: "Langkah 4/5 — Serang Lawan",
+    instruction:
+      "Pisau aktif! Klik tombol TEMBAK LAWAN [A] untuk memberi 2 damage ke Target Latihan.",
+  },
+  {
+    title: "Langkah 5/5 — Pulihkan HP",
+    instruction:
+      "HP kamu 3/4. Klik alat Obat untuk menyembuhkan +1 HP kembali penuh!",
+  },
+] as const;
+
+const DEALER_LABELS: Record<Difficulty, string> = {
+  rookie: "Santai",
+  sharp: "Sedang",
+  high_roller: "Sulit",
+};
 
 interface OnlineSession {
   code: string;
@@ -127,8 +167,19 @@ function HpPips({
 
 export function GunRouletteGame() {
   const [mode, setMode] = useState<GameMode>("online");
+  const [dealerDifficulty, setDealerDifficulty] = useState<Difficulty>("sharp");
   const [inMenu, setInMenu] = useState<boolean>(true);
+  const [menuScreen, setMenuScreen] = useState<"home" | "modes">("home");
+  const [tourOpen, setTourOpen] = useState<boolean>(false);
   const [inviteCode, setInviteCode] = useState<string>("");
+
+  // Tutorial & solo dealer helpers
+  const [tutorialStep, setTutorialStep] = useState<number>(0);
+  const [tutorialDone, setTutorialDone] = useState<boolean>(false);
+  const [soloPeekedShell, setSoloPeekedShell] = useState<Shell | null>(null);
+  const [soloWalkieIntel, setSoloWalkieIntel] = useState<WalkieIntel | null>(null);
+  const [dealerKnownShell, setDealerKnownShell] = useState<Shell | null>(null);
+  const dealerBusyRef = useRef<boolean>(false);
 
   // Local Pass & Play state (2-6 real players, zero NPC)
   const [phase, setPhase] = useState<GamePhase>("lobby");
@@ -460,6 +511,9 @@ export function GunRouletteGame() {
       setOvercharge(false);
       setPrivatePeekModal(null);
       setStealModalOpen(false);
+      setSoloPeekedShell(null);
+      setSoloWalkieIntel(null);
+      setDealerKnownShell(null);
       setActivePlayer(active);
       setIntroMeta({ live: generated.liveCount, blank: generated.blankCount });
       setIsSpinning(false);
@@ -490,12 +544,14 @@ export function GunRouletteGame() {
   const startLocalMatch = useCallback(
     (config: { maxHp: number; playerCount: number; playerNames: string[] }) => {
       clearTimers();
+      dealerBusyRef.current = false;
       saveSession(null);
       setOnlineSession(null);
       setOnlineRoom(null);
       setOnlineError(null);
       setMode("local");
       setInMenu(false);
+      setTutorialDone(false);
       setWinnerId(null);
       setLogs([]);
       setShotVisual(null);
@@ -518,8 +574,93 @@ export function GunRouletteGame() {
     [beginLocalRound, clearTimers]
   );
 
+  const startDealerMatch = useCallback(
+    (config: { maxHp: number; difficulty: Difficulty }) => {
+      clearTimers();
+      dealerBusyRef.current = false;
+      saveSession(null);
+      setOnlineSession(null);
+      setOnlineRoom(null);
+      setOnlineError(null);
+      setMode("dealer");
+      setDealerDifficulty(config.difficulty);
+      setInMenu(false);
+      setTutorialDone(false);
+      setWinnerId(null);
+      setLogs([]);
+      setShotVisual(null);
+      setCallout(null);
+      setSelectedTargetId(null);
+
+      const created: PlayerState[] = [
+        createInitialPlayer(0, "Kamu", config.maxHp, true, false),
+        createInitialPlayer(
+          1,
+          `Dealer (${DEALER_LABELS[config.difficulty]})`,
+          config.maxHp,
+          true,
+          true
+        ),
+      ];
+
+      beginLocalRound(1, created, 0);
+    },
+    [beginLocalRound, clearTimers]
+  );
+
+  const startTutorialMatch = useCallback(() => {
+    clearTimers();
+    dealerBusyRef.current = false;
+    saveSession(null);
+    setOnlineSession(null);
+    setOnlineRoom(null);
+    setOnlineError(null);
+    setMode("tutorial");
+    setInMenu(false);
+    setTutorialStep(0);
+    setTutorialDone(false);
+    setWinnerId(null);
+    setLogs([]);
+    setShotVisual(null);
+    setCallout(null);
+    setSelectedTargetId(1);
+    setSoloPeekedShell(null);
+    setSoloWalkieIntel(null);
+    setDealerKnownShell(null);
+    setPrivatePeekModal(null);
+    setStealModalOpen(false);
+    setOvercharge(false);
+
+    const you = createInitialPlayer(0, "Kamu", 4, true, false);
+    you.hp = 3;
+    you.items = ["magnifier", "knife", "medicine", "soda"];
+
+    const dummy = createInitialPlayer(1, "Target Latihan", 4, true, false);
+    dummy.items = ["walkie_talkie", "pocket_watch"];
+
+    setRound(1);
+    setPlayers([you, dummy]);
+    setChambers(["blank", "live", "blank", "live", "empty", "empty"]);
+    setTotalShells(4);
+    setCurrentIndex(0);
+    setSpentShells([]);
+    setActivePlayer(0);
+    setIntroMeta({ live: 2, blank: 2 });
+    setRotationDeg(0);
+    setIsSpinning(false);
+    setPhase("playing");
+    sound.load();
+    addLog(
+      1,
+      "Panduan",
+      "Mode Latihan dimulai! Ikuti 5 langkah mudah di atas meja.",
+      "system"
+    );
+  }, [addLog, clearTimers]);
+
   const leaveOnlineAndReturnMenu = useCallback(async () => {
     clearTimers();
+    dealerBusyRef.current = false;
     if (onlineSession) {
       const s = onlineSession;
       saveSession(null);
@@ -538,6 +679,10 @@ export function GunRouletteGame() {
     setOnlineError(null);
     setInMenu(true);
     setPhase("lobby");
+    setTutorialDone(false);
+    setSoloPeekedShell(null);
+    setSoloWalkieIntel(null);
+    setDealerKnownShell(null);
     setPrivatePeekModal(null);
     setStealModalOpen(false);
     setShotVisual(null);
@@ -696,7 +841,9 @@ export function GunRouletteGame() {
 
   const bottomPlayerId = isOnline
     ? onlineSession?.playerId ?? 0
-    : viewActiveId;
+    : mode === "dealer" || mode === "tutorial"
+      ? 0
+      : viewActiveId;
 
   const bottomPlayer =
     viewPlayers.find((p) => p.id === bottomPlayerId) ?? viewPlayers[0];
@@ -726,9 +873,10 @@ export function GunRouletteGame() {
     ? onlineRoom.status === "playing" &&
       viewPhase === "playing" &&
       viewActiveId === onlineSession?.playerId
-    : viewPhase === "playing";
+    : viewPhase === "playing" && !activeObj.isDealer;
 
-  const humanCanAct = isMyTurn && !privatePeekModal && !stealModalOpen;
+  const humanCanAct =
+    isMyTurn && !privatePeekModal && !stealModalOpen && !tutorialDone;
 
   // Local Pass & Play turn resolution
   const finishLocalTurn = useCallback(
@@ -814,6 +962,9 @@ export function GunRouletteGame() {
       setPhase("resolving");
       setPrivatePeekModal(null);
       setStealModalOpen(false);
+      setSoloPeekedShell(null);
+      setSoloWalkieIntel(null);
+      setDealerKnownShell(null);
 
       const nextPlayers = players.map((p) => ({
         ...p,
@@ -876,6 +1027,16 @@ export function GunRouletteGame() {
       setRotationDeg((prev) => prev - 60);
 
       schedule(() => {
+        if (mode === "tutorial") {
+          setActivePlayer(0);
+          setPhase("playing");
+          if (tutorialStep === 1 && isSelf && shell === "blank") {
+            setTutorialStep(2);
+          } else if (tutorialStep === 3 && !isSelf && shell === "live") {
+            setTutorialStep(4);
+          }
+          return;
+        }
         finishLocalTurn(
           shooterId,
           isSelf && shell === "blank",
@@ -892,6 +1053,7 @@ export function GunRouletteGame() {
       chambers,
       currentIndex,
       finishLocalTurn,
+      mode,
       overcharge,
       phase,
       players,
@@ -899,6 +1061,7 @@ export function GunRouletteGame() {
       schedule,
       totalShells,
       triggerCallout,
+      tutorialStep,
     ]
   );
 
@@ -940,18 +1103,37 @@ export function GunRouletteGame() {
         setPlayers(nextPlayers);
         triggerCallout("PISAU! 2× DMG", "item");
         addLog(round, actor.name, "Memakai Pisau (tembakan LIVE berikutnya 2 DMG).", "item");
+        if (mode === "tutorial" && tutorialStep === 2) {
+          setTutorialStep(3);
+        }
       } else if (item === "magnifier") {
         const nextShell = chambers[currentIndex];
         if (nextShell !== "live" && nextShell !== "blank") return;
         sound.peek();
         setPlayers(nextPlayers);
-        setPrivatePeekModal({
-          playerName: actor.name,
-          title: "Kaca Pembesar",
-          shell: nextShell,
-          subtitle: "Isi peluru saat ini adalah:",
-        });
-        addLog(round, actor.name, "Melihat isi peluru saat ini secara rahasia.", "item");
+        if (actor.isDealer) {
+          setDealerKnownShell(nextShell);
+          triggerCallout(`${actor.name} memakai Kaca Pembesar`, "item");
+          addLog(round, actor.name, "Melihat isi peluru saat ini (Kaca Pembesar).", "item");
+        } else if (mode === "dealer" || mode === "tutorial") {
+          setSoloPeekedShell(nextShell);
+          triggerCallout(
+            `LIHAT: ${nextShell === "live" ? "LIVE" : "BLANK"}`,
+            nextShell
+          );
+          addLog(round, actor.name, `Kaca Pembesar → ${nextShell.toUpperCase()}.`, "item");
+          if (mode === "tutorial" && tutorialStep === 0) {
+            setTutorialStep(1);
+          }
+        } else {
+          setPrivatePeekModal({
+            playerName: actor.name,
+            title: "Kaca Pembesar",
+            shell: nextShell,
+            subtitle: "Isi peluru saat ini adalah:",
+          });
+          addLog(round, actor.name, "Melihat isi peluru saat ini secara rahasia.", "item");
+        }
       } else if (item === "soda") {
         const popped = chambers[currentIndex];
         if (popped !== "live" && popped !== "blank") return;
@@ -959,6 +1141,9 @@ export function GunRouletteGame() {
         else sound.ejectBlank();
         setPhase("resolving");
         setPrivatePeekModal(null);
+        setSoloPeekedShell(null);
+        setSoloWalkieIntel(null);
+        setDealerKnownShell(null);
         setPlayers(nextPlayers);
 
         const nextIdx = currentIndex + 1;
@@ -1025,6 +1210,11 @@ export function GunRouletteGame() {
         setPlayers(nextPlayers);
         triggerCallout("+1 HP PULIH", "item");
         addLog(round, actor.name, "Memakai Obat (+1 HP).", "item");
+        if (mode === "tutorial" && tutorialStep === 4) {
+          sound.win();
+          setTutorialDone(true);
+          addLog(round, "Panduan", "Selamat! Kamu sudah menguasai dasar Gun Roulette.", "system");
+        }
       } else if (item === "lever") {
         const nextId = getNextAlivePlayerId(nextPlayers, actorId);
         const nextP = nextPlayers.find((p) => p.id === nextId);
@@ -1045,6 +1235,9 @@ export function GunRouletteGame() {
         const respun = respinRemaining(chambers, currentIndex, totalShells);
         setChambers(respun);
         setPrivatePeekModal(null);
+        setSoloPeekedShell(null);
+        setSoloWalkieIntel(null);
+        setDealerKnownShell(null);
         setPlayers(nextPlayers);
         setPhase("resolving");
         setIsSpinning(true);
@@ -1060,13 +1253,31 @@ export function GunRouletteGame() {
         if (!intel) return;
         sound.walkie();
         setPlayers(nextPlayers);
-        setPrivatePeekModal({
-          playerName: actor.name,
-          title: "Walkie Talkie",
-          shell: intel.shell,
-          subtitle: `Sinyal acak — Slot ke-${intel.relativeSlot} dari sekarang:`,
-        });
-        addLog(round, actor.name, "Menyadap 1 isi peluru acak secara rahasia.", "item");
+        if (actor.isDealer) {
+          if (intel.relativeSlot === 1) setDealerKnownShell(intel.shell);
+          triggerCallout(`${actor.name} memakai Walkie Talkie`, "item");
+          addLog(round, actor.name, "Menyadap 1 isi peluru acak (Walkie Talkie).", "item");
+        } else if (mode === "dealer" || mode === "tutorial") {
+          setSoloWalkieIntel(intel);
+          triggerCallout(
+            `SINYAL #${intel.relativeSlot}: ${intel.shell.toUpperCase()}`,
+            intel.shell
+          );
+          addLog(
+            round,
+            actor.name,
+            `Walkie Talkie → slot ke-${intel.relativeSlot} adalah ${intel.shell.toUpperCase()}.`,
+            "item"
+          );
+        } else {
+          setPrivatePeekModal({
+            playerName: actor.name,
+            title: "Walkie Talkie",
+            shell: intel.shell,
+            subtitle: `Sinyal acak — Slot ke-${intel.relativeSlot} dari sekarang:`,
+          });
+          addLog(round, actor.name, "Menyadap 1 isi peluru acak secara rahasia.", "item");
+        }
       }
     },
     [
@@ -1075,6 +1286,7 @@ export function GunRouletteGame() {
       beginLocalRound,
       chambers,
       currentIndex,
+      mode,
       overcharge,
       phase,
       players,
@@ -1082,6 +1294,7 @@ export function GunRouletteGame() {
       schedule,
       totalShells,
       triggerCallout,
+      tutorialStep,
     ]
   );
 
@@ -1154,16 +1367,86 @@ export function GunRouletteGame() {
       void postOnline("action", { action: { type: "rematch" } });
       return;
     }
+    if (mode === "tutorial") {
+      startTutorialMatch();
+      return;
+    }
     clearTimers();
+    dealerBusyRef.current = false;
     setWinnerId(null);
     setLogs([]);
     setShotVisual(null);
     setCallout(null);
     const resetPlayers = players.map((p) =>
-      createInitialPlayer(p.id, p.name, p.maxHp, true)
+      createInitialPlayer(p.id, p.name, p.maxHp, true, p.isDealer)
     );
     beginLocalRound(1, resetPlayers, 0);
-  }, [beginLocalRound, clearTimers, isOnline, players, postOnline]);
+  }, [beginLocalRound, clearTimers, isOnline, mode, players, postOnline, startTutorialMatch]);
+
+  // Dealer AI turn (only runs in optional solo Practice vs Dealer mode)
+  useEffect(() => {
+    if (mode !== "dealer" || phase !== "playing") {
+      dealerBusyRef.current = false;
+      return;
+    }
+    const actor = players.find((p) => p.id === activePlayer);
+    if (!actor || !actor.isDealer) {
+      dealerBusyRef.current = false;
+      return;
+    }
+    if (dealerBusyRef.current) return;
+    dealerBusyRef.current = true;
+
+    const rival = players.find((p) => p.id !== actor.id) ?? players[0];
+    const counts = getRemainingCounts(chambers, currentIndex);
+    const decision = decideDealerAction({
+      difficulty: dealerDifficulty,
+      dealer: actor,
+      rival,
+      liveRemaining: counts.live,
+      blankRemaining: counts.blank,
+      knownNext: dealerKnownShell,
+      overchargeActive: overcharge,
+    });
+
+    const thinkMs = decision.type === "item" ? 850 : 1050;
+    const id = window.setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== id);
+      dealerBusyRef.current = false;
+      if (decision.type === "item") {
+        executeLocalItem(
+          decision.item,
+          decision.targetPlayerId !== undefined && decision.itemIndex !== undefined
+            ? {
+                targetPlayerId: decision.targetPlayerId,
+                itemIndex: decision.itemIndex,
+              }
+            : undefined
+        );
+      } else {
+        executeLocalShot(decision.target === "self" ? actor.id : rival.id);
+      }
+    }, thinkMs);
+    timersRef.current.push(id);
+
+    return () => {
+      window.clearTimeout(id);
+      timersRef.current = timersRef.current.filter((t) => t !== id);
+      dealerBusyRef.current = false;
+    };
+  }, [
+    activePlayer,
+    chambers,
+    currentIndex,
+    dealerDifficulty,
+    dealerKnownShell,
+    executeLocalItem,
+    executeLocalShot,
+    mode,
+    overcharge,
+    phase,
+    players,
+  ]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -1188,9 +1471,11 @@ export function GunRouletteGame() {
         setStealModalOpen(false);
         return;
       }
-      if (humanCanAct && !rulesOpen && !inMenu) {
-        if (k === "a") handleShoot("rival");
-        else if (k === "s") handleShoot("self");
+      if (humanCanAct && !rulesOpen && !tourOpen && !inMenu) {
+        const allowRival = mode !== "tutorial" || tutorialStep === 3;
+        const allowSelf = mode !== "tutorial" || tutorialStep === 1;
+        if (k === "a" && allowRival) handleShoot("rival");
+        else if (k === "s" && allowSelf) handleShoot("self");
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -1201,10 +1486,13 @@ export function GunRouletteGame() {
     humanCanAct,
     inMenu,
     isOnline,
+    mode,
     onlineRoom?.hostPlayerId,
     onlineSession?.playerId,
     rulesOpen,
     toggleMute,
+    tourOpen,
+    tutorialStep,
     viewPhase,
   ]);
 
@@ -1231,7 +1519,9 @@ export function GunRouletteGame() {
           : "MEMPROSES..."
         : viewPhase === "gameover"
           ? "PERMAINAN SELESAI"
-          : `GILIRAN ${activeObj.name.toUpperCase()}`;
+          : activeObj.isDealer
+            ? `${activeObj.name.toUpperCase()} BERPIKIR...`
+            : `GILIRAN ${activeObj.name.toUpperCase()}`;
 
   const stealableTargets = getStealablePlayers(viewPlayers, bottomPlayer.id);
 
@@ -1283,12 +1573,24 @@ export function GunRouletteGame() {
               GUN ROULETTE
             </h1>
             <p className="hidden font-mono text-[10px] tracking-[0.2em] text-amber-300/60 uppercase sm:block">
-              Multiplayer Online · Non-NPC
+              Online Non-NPC · Latihan Solo
             </p>
           </div>
         </button>
 
         <div className="flex items-center gap-2">
+          {/* Quick Tour button in top-right before PLAY A GAME */}
+          {inMenu && menuScreen === "home" && (
+            <button
+              type="button"
+              onClick={() => setTourOpen(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/12 px-3 text-xs font-semibold text-amber-200 shadow-[0_0_16px_rgba(212,162,76,0.16)] transition hover:border-amber-300 hover:bg-amber-500/20"
+              title="Buka tur singkat cara bermain"
+            >
+              <Compass className="h-4 w-4" />
+              <span>Tur Singkat</span>
+            </button>
+          )}
           {isOnline && (
             <span
               className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10px] sm:inline-flex ${
@@ -1354,9 +1656,12 @@ export function GunRouletteGame() {
             <MainMenu
               initialRoomCode={inviteCode}
               onStartLocal={startLocalMatch}
+              onStartDealer={startDealerMatch}
+              onStartTutorial={startTutorialMatch}
               onCreateOnline={handleCreateOnline}
               onJoinOnline={handleJoinOnline}
               onOpenRules={() => setRulesOpen(true)}
+              onScreenChange={setMenuScreen}
             />
           </div>
         ) : isOnline && onlineRoom.status === "waiting" ? (
@@ -1555,6 +1860,30 @@ export function GunRouletteGame() {
         ) : (
           /* Active Game Table (2-6 Players) */
           <div className="flex w-full max-w-4xl flex-col gap-3">
+            {/* Interactive Tutorial Coach Banner */}
+            {mode === "tutorial" && !tutorialDone && TUTORIAL_STEPS[tutorialStep] && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-400/45 bg-emerald-950/45 px-4 py-2.5 text-left">
+                <div className="flex items-start gap-2.5">
+                  <GraduationCap className="mt-0.5 h-5 w-5 shrink-0 text-emerald-300" />
+                  <div>
+                    <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-300">
+                      {TUTORIAL_STEPS[tutorialStep].title}
+                    </div>
+                    <p className="mt-0.5 text-xs text-stone-100">
+                      {TUTORIAL_STEPS[tutorialStep].instruction}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void leaveOnlineAndReturnMenu()}
+                  className="shrink-0 rounded-lg border border-stone-700 bg-black/40 px-2.5 py-1 font-mono text-[10px] text-stone-300 transition hover:border-amber-400/50 hover:text-amber-200"
+                >
+                  Akhiri
+                </button>
+              </div>
+            )}
+
             {/* Shell Counter Tray + Online Room Badge */}
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <div className="flex-1">
@@ -1631,7 +1960,11 @@ export function GunRouletteGame() {
                                 : "border-stone-700 bg-black/40 text-stone-400"
                           }`}
                         >
-                          <User className="h-4 w-4" />
+                          {opp.isDealer ? (
+                            <Bot className="h-4 w-4" />
+                          ) : (
+                            <User className="h-4 w-4" />
+                          )}
                         </div>
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -1713,16 +2046,35 @@ export function GunRouletteGame() {
                 isSpinning={viewIsSpinning}
                 revealAll={viewPhase === "round_intro" && !viewIsSpinning}
                 peekedShell={
-                  showOnlinePeekPill && onlineRoom ? onlineRoom.myPeek : null
+                  mode === "dealer" || mode === "tutorial"
+                    ? soloPeekedShell
+                    : showOnlinePeekPill && onlineRoom
+                      ? onlineRoom.myPeek
+                      : null
                 }
                 overcharge={viewOvercharge}
                 shotVisual={viewShotVisual}
                 statusLabel={statusLabel}
               />
 
-              {/* Online Private Intel Pills */}
-              {(showOnlineWalkiePill || showOnlinePeekPill) && (
+              {/* Private Intel Pills (Walkie Talkie / Online Magnifier) */}
+              {(soloWalkieIntel || showOnlineWalkiePill || showOnlinePeekPill) && (
                 <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                  {soloWalkieIntel && (
+                    <div
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] font-semibold ${
+                        soloWalkieIntel.shell === "live"
+                          ? "border-red-400/60 bg-red-950/75 text-red-200"
+                          : "border-sky-300/60 bg-sky-950/75 text-sky-200"
+                      }`}
+                    >
+                      <Radio className="h-3.5 w-3.5" />
+                      <span>
+                        Slot ke-{soloWalkieIntel.relativeSlot}:{" "}
+                        {soloWalkieIntel.shell.toUpperCase()}
+                      </span>
+                    </div>
+                  )}
                   {showOnlinePeekPill && onlineRoom?.myPeek && (
                     <button
                       type="button"
@@ -1798,11 +2150,15 @@ export function GunRouletteGame() {
               <button
                 type="button"
                 data-sfx="custom"
-                disabled={!humanCanAct}
+                disabled={
+                  !humanCanAct || (mode === "tutorial" && tutorialStep !== 3)
+                }
                 onClick={() => handleShoot("rival")}
                 className={`group flex flex-col items-center justify-center rounded-2xl border px-4 py-3.5 transition duration-150 ${
-                  humanCanAct
-                    ? "cursor-pointer border-red-500/60 bg-gradient-to-b from-red-900/55 to-red-950/75 text-red-100 shadow-[0_10px_28px_rgba(229,72,58,0.2)] hover:-translate-y-0.5 hover:border-red-400 hover:brightness-110 active:translate-y-0"
+                  humanCanAct && (mode !== "tutorial" || tutorialStep === 3)
+                    ? mode === "tutorial" && tutorialStep === 3
+                      ? "cursor-pointer border-red-300 bg-gradient-to-b from-red-800/75 to-red-950/90 text-red-50 ring-2 ring-red-400/70 shadow-[0_0_28px_rgba(229,72,58,0.45)]"
+                      : "cursor-pointer border-red-500/60 bg-gradient-to-b from-red-900/55 to-red-950/75 text-red-100 shadow-[0_10px_28px_rgba(229,72,58,0.2)] hover:-translate-y-0.5 hover:border-red-400 hover:brightness-110 active:translate-y-0"
                     : "cursor-not-allowed border-stone-800 bg-stone-900/40 text-stone-600 opacity-50"
                 }`}
               >
@@ -1818,11 +2174,15 @@ export function GunRouletteGame() {
               <button
                 type="button"
                 data-sfx="custom"
-                disabled={!humanCanAct}
+                disabled={
+                  !humanCanAct || (mode === "tutorial" && tutorialStep !== 1)
+                }
                 onClick={() => handleShoot("self")}
                 className={`group flex flex-col items-center justify-center rounded-2xl border px-4 py-3.5 transition duration-150 ${
-                  humanCanAct
-                    ? "cursor-pointer border-sky-400/55 bg-gradient-to-b from-sky-900/45 to-slate-950/75 text-sky-100 shadow-[0_10px_28px_rgba(94,165,201,0.18)] hover:-translate-y-0.5 hover:border-sky-300 hover:brightness-110 active:translate-y-0"
+                  humanCanAct && (mode !== "tutorial" || tutorialStep === 1)
+                    ? mode === "tutorial" && tutorialStep === 1
+                      ? "cursor-pointer border-sky-200 bg-gradient-to-b from-sky-800/70 to-slate-950/90 text-sky-50 ring-2 ring-sky-300/70 shadow-[0_0_28px_rgba(94,165,201,0.45)]"
+                      : "cursor-pointer border-sky-400/55 bg-gradient-to-b from-sky-900/45 to-slate-950/75 text-sky-100 shadow-[0_10px_28px_rgba(94,165,201,0.18)] hover:-translate-y-0.5 hover:border-sky-300 hover:brightness-110 active:translate-y-0"
                     : "cursor-not-allowed border-stone-800 bg-stone-900/40 text-stone-600 opacity-50"
                 }`}
               >
@@ -1848,15 +2208,21 @@ export function GunRouletteGame() {
                 items={bottomPlayer.items}
                 canAct={humanCanAct && bottomPlayer.id === viewActiveId}
                 onUseItem={handleUseItem}
-                isItemDisabled={(item) =>
-                  isItemDisabledForPlayer({
+                isItemDisabled={(item) => {
+                  if (mode === "tutorial") {
+                    if (tutorialStep === 0) return item !== "magnifier";
+                    if (tutorialStep === 2) return item !== "knife";
+                    if (tutorialStep === 4) return item !== "medicine";
+                    return true;
+                  }
+                  return isItemDisabledForPlayer({
                     item,
                     actor: bottomPlayer,
                     players: viewPlayers,
                     overcharge: viewOvercharge,
                     remainingTotal: viewRemaining.total,
-                  })
-                }
+                  });
+                }}
                 centerContent={
                   <div className="flex flex-col items-center gap-1.5 rounded-2xl border border-stone-800/80 bg-black/35 px-4 py-3 text-center md:w-full">
                     <div
@@ -2084,6 +2450,61 @@ export function GunRouletteGame() {
           </div>
         </div>
       )}
+
+      {/* Tutorial Complete Modal */}
+      {tutorialDone && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mode Latihan Selesai"
+            className="brass-card w-full max-w-md rounded-3xl p-6 text-center"
+          >
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-400/50 bg-emerald-500/15 text-emerald-300">
+              <GraduationCap className="h-7 w-7" />
+            </div>
+            <h2 className="mt-3 font-display text-2xl font-extrabold tracking-wider text-amber-100">
+              Latihan Selesai!
+            </h2>
+            <p className="mt-1.5 text-sm text-stone-300">
+              Kamu sudah menguasai dasar Gun Roulette: mengintip peluru, Uji Diri,
+              Pisau (2× DMG), menembak lawan, dan Obat!
+            </p>
+            <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => startDealerMatch({ maxHp: 4, difficulty: "rookie" })}
+                className="flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 px-4 py-3 text-xs font-bold text-stone-950 transition hover:brightness-110"
+              >
+                <Bot className="h-4 w-4" />
+                Latihan vs Dealer
+              </button>
+              <button
+                type="button"
+                onClick={() => void leaveOnlineAndReturnMenu()}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-stone-700 bg-black/45 px-4 py-3 text-xs font-semibold text-stone-200 transition hover:border-amber-500/45"
+              >
+                <Home className="h-4 w-4" />
+                Menu Utama
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={startTutorialMatch}
+              className="mt-2.5 inline-flex items-center gap-1 text-xs text-stone-400 hover:text-amber-200"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Ulangi Mode Latihan
+            </button>
+          </div>
+        </div>
+      )}
+
+      <QuickTourModal
+        open={tourOpen}
+        onClose={() => setTourOpen(false)}
+        onStartTutorial={startTutorialMatch}
+      />
 
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
 

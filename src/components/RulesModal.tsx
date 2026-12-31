@@ -37,7 +37,7 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
           Cara Bermain
         </h2>
         <p className="mt-1 text-xs text-stone-400">
-          Multiplayer online & lokal murni untuk 2–6 pemain asli — tanpa NPC atau bot.
+          Duel probabilitas meja bergaya arcade: Multiplayer Online (Non-NPC 2–6 pemain), 2–6 Player Lokal, Latihan vs Dealer, & Mode Latihan.
         </p>
 
         <ul className="mt-4 space-y-1.5 text-sm text-stone-300">

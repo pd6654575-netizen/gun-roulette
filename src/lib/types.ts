@@ -1,4 +1,5 @@
-export type GameMode = "online" | "local";
+export type GameMode = "online" | "local" | "dealer" | "tutorial";
+export type Difficulty = "rookie" | "sharp" | "high_roller";
 export type Shell = "live" | "blank";
 export type ChamberState = Shell | "empty";
 
@@ -39,6 +40,7 @@ export interface PlayerState {
   skipped: boolean;
   eliminated: boolean;
   ready: boolean;
+  isDealer?: boolean;
   stats: PlayerStats;
 }
 
