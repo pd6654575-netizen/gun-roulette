@@ -25,6 +25,8 @@ const CHANGELOG: UpdateEntry[] = [
     date: "1 Januari 2027",
     tag: "Terbaru",
     items: [
+      "Revamp Tuas: mengubah semua peluru kosong (BLANK) menjadi peluru isi (LIVE) dan sebaliknya — kini tersedia untuk 2–6 pemain.",
+      "Emote ekspresi wajah (😠 Marah, 😄 Senang, 😢 Sedih, 😊 Tersenyum) yang tampil di samping profil nama pemain (sinkron real-time di Online & Lokal).",
       "Teamers Online kini tersedia di dalam Mode Online (Non-NPC): buat atau gabung room PvP Duel maupun Teamers Co-op (2–6 pemain asli vs Dealer Mudah/Sedang/Sulit) secara real-time.",
       "Mode Teamers (Lokal & Online) dengan HP Team bersama (3–6 HP), HP tambahan Dealer (+2 sampai +6 sesuai jumlah pemain), 1 item acak/ronde untuk Dealer, dan giliran bergantian.",
       "Alat baru: Borgol (peluang muncul 10% per item) — mengunci 1 pemain lain agar melewatkan 1 giliran berikutnya.",

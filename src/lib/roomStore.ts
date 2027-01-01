@@ -1,13 +1,16 @@
 import crypto from "crypto";
 import { ensureRoomsSchema, getDbPool, hasDatabaseUrl } from "./db";
 import {
+  ALL_EMOTE_IDS,
   createInitialPlayer,
   dealItems,
   decideDealerAction,
+  EMOTE_TTL_MS,
   generateRoundCylinder,
   getAlivePlayerIds,
   getNextAlivePlayerId,
   getRemainingCounts,
+  invertRemainingShells,
   isItemDisabledForPlayer,
   ITEM_DEFS,
   makeUnorderedPreviewChambers,
@@ -23,11 +26,13 @@ import type {
   ChamberState,
   ChatMessage,
   Difficulty,
+  EmoteId,
   GamePhase,
   ItemId,
   LogEntry,
   OnlineRoomMode,
   OnlineRoomSnapshot,
+  PlayerEmote,
   PlayerState,
   PublicRoomListing,
   RoomSoundEvent,
@@ -92,6 +97,7 @@ interface InternalRoom {
   lastCallout: CalloutState | null;
   lastShot: ShotVisual | null;
   lastEvent: RoomSoundEvent | null;
+  emotes?: Record<number, PlayerEmote>;
   privatePeeks: Record<number, { shell: Shell; nonce: number } | null>;
   privateWalkie: Record<number, { intel: WalkieIntel; nonce: number } | null>;
   pending: PendingTransition | null;
@@ -221,6 +227,18 @@ function setSoundEvent(room: InternalRoom, kind: RoomSoundEvent["kind"]) {
   room.lastEvent = { kind, nonce: nextSeq(room) };
 }
 
+function getActiveEmotes(room: InternalRoom): Record<number, PlayerEmote> {
+  const now = Date.now();
+  const out: Record<number, PlayerEmote> = {};
+  if (!room.emotes) return out;
+  for (const [k, v] of Object.entries(room.emotes)) {
+    if (v && now - v.at < EMOTE_TTL_MS) {
+      out[Number(k)] = { ...v };
+    }
+  }
+  return out;
+}
+
 function clearPrivateIntel(room: InternalRoom) {
   room.privatePeeks = {};
   room.privateWalkie = {};
@@ -260,7 +278,7 @@ function isItemDisabledInRoom(room: InternalRoom, actor: PlayerState, item: Item
   const remaining = getRemainingCounts(room.chambers, room.currentIndex);
   if (isTeamersRoom(room) && !actor.isDealer) {
     const dealer = getDealerPlayer(room);
-    if (item === "lever" || item === "handcuffs") {
+    if (item === "handcuffs") {
       return !dealer || dealer.hp <= 0 || dealer.skipped;
     }
     if (item === "gloves") {
@@ -538,21 +556,41 @@ function executeItemOnRoom(
   }
 
   if (item === "lever") {
-    const nextPlayer =
-      teamers && !actor.isDealer
-        ? getDealerPlayer(room)
-        : room.players.find((p) => p.id === getNextAlivePlayerId(room.players, actor.id));
-    if (nextPlayer && nextPlayer.id !== actor.id) {
-      nextPlayer.skipped = true;
-      setSoundEvent(room, "lever");
-      setCallout(room, `${nextPlayer.name} DI-SKIP!`, "warn");
-      pushLog(
-        room,
-        actor.name,
-        `Menarik Tuas → giliran ${nextPlayer.name} akan dilewati.`,
-        "warn"
-      );
+    room.chambers = invertRemainingShells(
+      room.chambers,
+      room.currentIndex,
+      room.totalShells
+    );
+    // Deterministically invert any active peek/walkie/dealer intel to stay accurate
+    if (room.dealerKnownShell === "live") room.dealerKnownShell = "blank";
+    else if (room.dealerKnownShell === "blank") room.dealerKnownShell = "live";
+    for (const [pid, peek] of Object.entries(room.privatePeeks)) {
+      if (peek) {
+        room.privatePeeks[Number(pid)] = {
+          ...peek,
+          shell: peek.shell === "live" ? "blank" : "live",
+        };
+      }
     }
+    for (const [pid, w] of Object.entries(room.privateWalkie)) {
+      if (w) {
+        room.privateWalkie[Number(pid)] = {
+          ...w,
+          intel: {
+            ...w.intel,
+            shell: w.intel.shell === "live" ? "blank" : "live",
+          },
+        };
+      }
+    }
+    setSoundEvent(room, "lever");
+    setCallout(room, "TUAS! LIVE ↔ BLANK DIBALIK", "item");
+    pushLog(
+      room,
+      actor.name,
+      "Menarik Tuas → membalik semua peluru (LIVE ↔ BLANK).",
+      "item"
+    );
     return { schedulesDealerFollowup: Boolean(actor.isDealer) };
   }
 
@@ -769,7 +807,7 @@ function advancePending(room: InternalRoom): boolean {
           if (dealer.skipped) {
             dealer.skipped = false;
             setCallout(room, `${dealer.name} TER-SKIP!`, "warn");
-            pushLog(room, dealer.name, "Giliran dilewati (Borgol/Tuas).", "warn");
+            pushLog(room, dealer.name, "Giliran dilewati (Borgol).", "warn");
             nextId = humans[cursor].id;
           } else {
             nextId = dealer.id;
@@ -848,7 +886,7 @@ function advancePending(room: InternalRoom): boolean {
         if (candidate && candidate.skipped) {
           candidate.skipped = false;
           setCallout(room, `${candidate.name} TER-SKIP!`, "warn");
-          pushLog(room, candidate.name, "Giliran dilewati (Tuas).", "warn");
+          pushLog(room, candidate.name, "Giliran dilewati (Borgol).", "warn");
           nextId = getNextAlivePlayerId(room.players, nextId);
           continue;
         }
@@ -909,6 +947,7 @@ export function serializeRoom(
     lastCallout: room.lastCallout ? { ...room.lastCallout } : null,
     lastShot: room.lastShot ? { ...room.lastShot } : null,
     lastEvent: room.lastEvent ? { ...room.lastEvent } : null,
+    emotes: getActiveEmotes(room),
     myPeek: peekEntry?.shell ?? null,
     myPeekNonce: peekEntry?.nonce ?? 0,
     myWalkieIntel: walkieEntry?.intel ?? null,
@@ -1150,6 +1189,7 @@ export async function createRoom(params: {
     lastCallout: null,
     lastShot: null,
     lastEvent: null,
+    emotes: {},
     privatePeeks: {},
     privateWalkie: {},
     pending: null,
@@ -1324,6 +1364,7 @@ export async function leaveRoom(
     delete room.tokens[playerId];
     delete room.privatePeeks[playerId];
     delete room.privateWalkie[playerId];
+    if (room.emotes) delete room.emotes[playerId];
 
     const humans = getHumanPlayers(room);
     if (humans.length === 0) {
@@ -1412,7 +1453,7 @@ export async function leaveRoom(
               if (cand && cand.skipped) {
                 cand.skipped = false;
                 setCallout(room, `${cand.name} TER-SKIP!`, "warn");
-                pushLog(room, cand.name, "Giliran dilewati (Borgol/Tuas).", "warn");
+                pushLog(room, cand.name, "Giliran dilewati (Borgol).", "warn");
                 nextActive = getNextAlivePlayerId(room.players, nextActive);
                 continue;
               }
@@ -1496,6 +1537,7 @@ export async function kickPlayerFromRoom(
     }
     const [removed] = room.players.splice(idx, 1);
     delete room.tokens[targetPlayerId];
+    if (room.emotes) delete room.emotes[targetPlayerId];
     pushLog(room, removed.name, "Dikeluarkan oleh host.", "warn");
     room.updatedAt = Date.now();
     return { save: true, result: { state: serializeRoom(room, hostId) } };
@@ -1533,6 +1575,37 @@ export async function sendRoomChat(
         createdAt: Date.now(),
       },
     ].slice(-25);
+    room.updatedAt = Date.now();
+    return { save: true, result: { state: serializeRoom(room, playerId) } };
+  });
+}
+
+export async function sendRoomEmote(
+  codeRaw: string,
+  playerId: number,
+  token: string,
+  emoteRaw: string
+): Promise<RoomStateResult> {
+  return withRoomTransaction<RoomStateResult>(codeRaw, (room) => {
+    if (!room) {
+      return { result: { error: "Room tidak ditemukan.", status: 404 as const } };
+    }
+    if (room.tokens[playerId] !== token) {
+      return { result: { error: "Autentikasi tidak valid.", status: 403 as const } };
+    }
+    const sender = room.players.find((p) => p.id === playerId && !p.isDealer);
+    if (!sender) {
+      return { result: { error: "Pemain tidak ditemukan.", status: 404 as const } };
+    }
+    if (!ALL_EMOTE_IDS.includes(emoteRaw as EmoteId)) {
+      return { result: { error: "Emote tidak valid.", status: 400 as const } };
+    }
+    if (!room.emotes) room.emotes = {};
+    room.emotes[playerId] = {
+      id: emoteRaw as EmoteId,
+      at: Date.now(),
+      nonce: nextSeq(room),
+    };
     room.updatedAt = Date.now();
     return { save: true, result: { state: serializeRoom(room, playerId) } };
   });

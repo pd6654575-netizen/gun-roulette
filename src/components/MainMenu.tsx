@@ -608,7 +608,7 @@ export function MainMenu({
                               {r.playerCount}/{r.maxPlayers} Pemain ·{" "}
                               {r.roomMode === "teamers"
                                 ? `${r.maxHp} HP Team · Dealer +${r.maxPlayers} HP`
-                                : `${r.maxHp} HP${r.maxPlayers >= 3 ? " · +Tuas" : ""}`}
+                                : `${r.maxHp} HP`}
                             </div>
                           </div>
                           <button
@@ -723,9 +723,7 @@ export function MainMenu({
                   <p className="mt-1 font-mono text-[10px] text-stone-500">
                     {onlineRoomMode === "teamers"
                       ? `Dealer: ${hp} + ${onlineMaxPlayers} = ${hp + onlineMaxPlayers} HP (+1 alat acak/ronde) · Tanpa NPC di tim.`
-                      : onlineMaxPlayers >= 3
-                        ? "✓ Alat Tuas (skip giliran) aktif untuk 3–6 pemain."
-                        : "Pilih 3–6 pemain untuk mengaktifkan alat Tuas."}
+                      : "Semua 9 alat termasuk Tuas (balik LIVE ↔ BLANK) & Borgol (10%) aktif."}
                   </p>
                 </div>
 
@@ -796,9 +794,7 @@ export function MainMenu({
               <p className="mt-1 font-mono text-[10px] text-stone-400">
                 {mode === "teamers"
                   ? `Dealer: ${hp} + ${localCount} = ${hp + localCount} HP (+1 alat acak/ronde) · Giliran bergantian tiap pemain ↔ Dealer`
-                  : localCount >= 3
-                    ? "✓ Alat Tuas (skip giliran) aktif untuk 3–6 pemain."
-                    : "Pilih 3–6 pemain untuk mengaktifkan alat Tuas."}
+                  : "Semua 9 alat termasuk Tuas (balik LIVE ↔ BLANK) & Borgol (10%) aktif."}
               </p>
             </div>
 

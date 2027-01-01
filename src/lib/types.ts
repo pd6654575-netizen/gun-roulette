@@ -15,6 +15,20 @@ export type ItemId =
   | "walkie_talkie"
   | "handcuffs";
 
+export type EmoteId = "angry" | "happy" | "sad" | "smile";
+
+export interface EmoteDef {
+  id: EmoteId;
+  emoji: string;
+  label: string;
+}
+
+export interface PlayerEmote {
+  id: EmoteId;
+  at: number;
+  nonce: number;
+}
+
 export interface ItemDef {
   id: ItemId;
   name: string;
@@ -142,6 +156,7 @@ export interface OnlineRoomSnapshot {
   lastCallout: CalloutState | null;
   lastShot: ShotVisual | null;
   lastEvent: RoomSoundEvent | null;
+  emotes: Record<number, PlayerEmote>;
   /** Private intel exclusively for the requesting player */
   myPeek: Shell | null;
   myPeekNonce: number;

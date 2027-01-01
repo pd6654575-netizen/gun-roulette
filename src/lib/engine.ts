@@ -1,12 +1,25 @@
 import type {
   ChamberState,
   Difficulty,
+  EmoteDef,
+  EmoteId,
   ItemDef,
   ItemId,
   PlayerState,
   Shell,
   WalkieIntel,
 } from "./types";
+
+export const EMOTE_TTL_MS = 6000;
+
+export const EMOTE_DEFS: Record<EmoteId, EmoteDef> = {
+  angry: { id: "angry", emoji: "😠", label: "Marah" },
+  happy: { id: "happy", emoji: "😄", label: "Senang" },
+  sad: { id: "sad", emoji: "😢", label: "Sedih" },
+  smile: { id: "smile", emoji: "😊", label: "Tersenyum" },
+};
+
+export const ALL_EMOTE_IDS: EmoteId[] = ["angry", "happy", "sad", "smile"];
 
 export const CYLINDER_SIZE = 6;
 export const MAX_ITEMS = 8;
@@ -51,11 +64,9 @@ export const ITEM_DEFS: Record<ItemId, ItemDef> = {
   lever: {
     id: "lever",
     name: "Tuas",
-    shortLabel: "Skip",
+    shortLabel: "Balik",
     description:
-      "Melewati giliran pemain selanjutnya (tersedia saat 3–6 pemain).",
-    minPlayers: 3,
-    maxPlayers: 6,
+      "Mengubah semua peluru kosong (BLANK) menjadi peluru isi (LIVE), dan semua peluru isi (LIVE) menjadi peluru kosong (BLANK).",
   },
   pocket_watch: {
     id: "pocket_watch",
@@ -227,6 +238,19 @@ export function getRemainingCounts(
   return { live, blank, total, livePct };
 }
 
+export function invertRemainingShells(
+  chambers: ChamberState[],
+  currentIndex: number,
+  totalShells: number
+): ChamberState[] {
+  return chambers.map((c, i) => {
+    if (i < currentIndex || i >= totalShells) return c;
+    if (c === "live") return "blank";
+    if (c === "blank") return "live";
+    return c;
+  });
+}
+
 export function respinRemaining(
   chambers: ChamberState[],
   currentIndex: number,
@@ -352,11 +376,7 @@ export function isItemDisabledForPlayer(params: {
   if (item === "gloves") return getStealablePlayers(players, actor.id).length === 0;
   if (item === "handcuffs") return getHandcuffablePlayers(players, actor.id).length === 0;
   if (item === "lever") {
-    const aliveIds = getAlivePlayerIds(players);
-    if (players.length < 3 || aliveIds.length < 3) return true;
-    const nextId = getNextAlivePlayerId(players, actor.id);
-    const nextPlayer = players.find((p) => p.id === nextId);
-    return !nextPlayer || nextPlayer.id === actor.id || nextPlayer.skipped;
+    return remainingTotal < 1;
   }
   return false;
 }
@@ -409,6 +429,9 @@ export function decideDealerAction(params: {
   }
 
   if (knownNext === "blank") {
+    if (has("lever") && total >= 1 && difficulty !== "rookie") {
+      return { type: "item", item: "lever" };
+    }
     return { type: "shoot", target: "self" };
   }
 
@@ -507,6 +530,16 @@ export function decideDealerAction(params: {
     Math.random() < 0.35
   ) {
     return { type: "item", item: "pocket_watch" };
+  }
+
+  if (
+    has("lever") &&
+    total >= 1 &&
+    blankRemaining > liveRemaining &&
+    difficulty !== "rookie" &&
+    Math.random() < (difficulty === "high_roller" ? 0.7 : 0.45)
+  ) {
+    return { type: "item", item: "lever" };
   }
 
   if (difficulty === "rookie") {

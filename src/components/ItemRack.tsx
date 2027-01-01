@@ -1,9 +1,9 @@
 "use client";
 
 import {
+  ArrowLeftRight,
   Clock,
   CupSoda,
-  GitBranch,
   Hand,
   Lock,
   Pill,
@@ -34,7 +34,7 @@ export const ITEM_ICON: Record<
   soda: CupSoda,
   gloves: Hand,
   medicine: Pill,
-  lever: GitBranch,
+  lever: ArrowLeftRight,
   pocket_watch: Clock,
   walkie_talkie: Radio,
   handcuffs: Lock,

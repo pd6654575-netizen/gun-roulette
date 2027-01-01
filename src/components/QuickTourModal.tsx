@@ -55,7 +55,7 @@ const SLIDES: TourSlide[] = [
     body: "Tiap ronde baru, semua pemain aktif mendapat 2 alat acak. Tersedia 9 alat taktis:",
     bullets: [
       "Pisau (2× DMG, tak bisa ditimpa) · Kaca Pembesar (intip slot ini) · Minum Soda (buang peluru) · Obat (+1 HP).",
-      "Sarung Tangan (ambil alat lawan, kecuali Sarung Tangan) · Jam Saku (acak ulang) · Walkie Talkie (intip 1 slot acak) · Tuas (skip selanjutnya, 3–6 pemain) · Borgol (kunci 1 lawan, peluang 10%).",
+      "Sarung Tangan (ambil alat lawan, kecuali Sarung Tangan) · Jam Saku (acak ulang) · Walkie Talkie (intip 1 slot acak) · Tuas (balik semua LIVE ↔ BLANK) · Borgol (kunci 1 lawan, peluang 10%).",
     ],
     icon: Layers,
   },

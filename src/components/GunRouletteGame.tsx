@@ -29,15 +29,19 @@ import {
   Zap,
 } from "lucide-react";
 import {
+  ALL_EMOTE_IDS,
   createInitialPlayer,
   dealItems,
   decideDealerAction,
+  EMOTE_DEFS,
+  EMOTE_TTL_MS,
   generateRoundCylinder,
   getAlivePlayerIds,
   getHandcuffablePlayers,
   getNextAlivePlayerId,
   getRemainingCounts,
   getStealablePlayers,
+  invertRemainingShells,
   isItemDisabledForPlayer,
   ITEM_DEFS,
   makeUnorderedPreviewChambers,
@@ -49,12 +53,14 @@ import type {
   CalloutState,
   ChamberState,
   Difficulty,
+  EmoteId,
   GameMode,
   GamePhase,
   ItemId,
   LogEntry,
   OnlineRoomMode,
   OnlineRoomSnapshot,
+  PlayerEmote,
   PlayerState,
   Shell,
   ShotVisual,
@@ -136,6 +142,64 @@ function loadSession(): OnlineSession | null {
   } catch {
     return null;
   }
+}
+
+function EmoteBubble({
+  emote,
+  compact = false,
+}: {
+  emote?: PlayerEmote;
+  compact?: boolean;
+}) {
+  if (!emote) return null;
+  const def = EMOTE_DEFS[emote.id];
+  if (!def) return null;
+  return (
+    <span
+      key={emote.nonce}
+      title={def.label}
+      aria-label={`Emote ${def.label}`}
+      className={`animate-emote-pop inline-flex shrink-0 items-center justify-center rounded-full border border-amber-300/50 bg-stone-900/95 shadow-[0_0_12px_rgba(242,203,121,0.28)] ${
+        compact ? "h-5 w-5 text-[12px]" : "h-6 w-6 text-[14px]"
+      }`}
+    >
+      {def.emoji}
+    </span>
+  );
+}
+
+function EmoteBar({
+  onSend,
+  compact = false,
+}: {
+  onSend: (emote: EmoteId) => void;
+  compact?: boolean;
+}) {
+  return (
+    <div
+      className={`flex items-center ${compact ? "gap-1" : "gap-1.5"}`}
+      aria-label="Pilih emote ekspresi"
+    >
+      {ALL_EMOTE_IDS.map((id) => {
+        const def = EMOTE_DEFS[id];
+        return (
+          <button
+            key={id}
+            type="button"
+            data-sfx="custom"
+            onClick={() => onSend(id)}
+            title={def.label}
+            aria-label={`Kirim emote ${def.label}`}
+            className={`inline-flex items-center justify-center rounded-lg border border-stone-700/80 bg-black/50 transition hover:scale-110 hover:border-amber-400/65 hover:bg-amber-500/15 active:scale-95 ${
+              compact ? "h-6 w-6 text-[13px]" : "h-7 w-7 text-[15px]"
+            }`}
+          >
+            {def.emoji}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 function HpPips({
@@ -240,6 +304,8 @@ export function GunRouletteGame() {
   const [actionBusy, setActionBusy] = useState<boolean>(false);
   const [dismissedPeekNonce, setDismissedPeekNonce] = useState<number>(0);
   const [dismissedWalkieNonce, setDismissedWalkieNonce] = useState<number>(0);
+  const [localEmotes, setLocalEmotes] = useState<Record<number, PlayerEmote>>({});
+  const [emoteTick, setEmoteTick] = useState<number>(() => Date.now());
 
   const timersRef = useRef<number[]>([]);
   const logSeqRef = useRef<number>(0);
@@ -250,6 +316,7 @@ export function GunRouletteGame() {
   const lastOnlineSpinRef = useRef<boolean>(false);
   const lastOnlineChatRef = useRef<number>(0);
   const lastOnlinePhaseRef = useRef<GamePhase>("lobby");
+  const lastOnlineEmoteRef = useRef<Record<number, number>>({});
 
   const schedule = useCallback((fn: () => void, ms: number) => {
     const id = window.setTimeout(() => {
@@ -323,6 +390,9 @@ export function GunRouletteGame() {
         lastOnlineSpinRef.current = data.state.isSpinning;
         lastOnlineChatRef.current = data.state.chat.length;
         lastOnlinePhaseRef.current = data.state.phase;
+        lastOnlineEmoteRef.current = Object.fromEntries(
+          Object.entries(data.state.emotes ?? {}).map(([k, v]) => [Number(k), v.nonce])
+        );
       } catch {
         // Leave on menu
       }
@@ -429,6 +499,21 @@ export function GunRouletteGame() {
         else sound.lose();
       }
       lastOnlinePhaseRef.current = snap.phase;
+
+      // Play playful emote pop sound when any player sends a new emote
+      const incomingEmotes = snap.emotes ?? {};
+      let emoteAdded = false;
+      for (const [k, v] of Object.entries(incomingEmotes)) {
+        const pid = Number(k);
+        if (v && v.nonce > (lastOnlineEmoteRef.current[pid] ?? 0)) {
+          lastOnlineEmoteRef.current[pid] = v.nonce;
+          emoteAdded = true;
+        }
+      }
+      if (emoteAdded) {
+        sound.emote();
+        setEmoteTick(Date.now());
+      }
 
       setOnlineRoom(snap);
     },
@@ -851,6 +936,9 @@ export function GunRouletteGame() {
         lastOnlineSpinRef.current = data.state.isSpinning;
         lastOnlineChatRef.current = data.state.chat.length;
         lastOnlinePhaseRef.current = data.state.phase;
+        lastOnlineEmoteRef.current = Object.fromEntries(
+          Object.entries(data.state.emotes ?? {}).map(([k, v]) => [Number(k), v.nonce])
+        );
         return null;
       } catch {
         return "Gagal terhubung ke server room.";
@@ -895,6 +983,9 @@ export function GunRouletteGame() {
         lastOnlineSpinRef.current = data.state.isSpinning;
         lastOnlineChatRef.current = data.state.chat.length;
         lastOnlinePhaseRef.current = data.state.phase;
+        lastOnlineEmoteRef.current = Object.fromEntries(
+          Object.entries(data.state.emotes ?? {}).map(([k, v]) => [Number(k), v.nonce])
+        );
         return null;
       } catch {
         return "Gagal terhubung ke server room.";
@@ -986,6 +1077,42 @@ export function GunRouletteGame() {
           ? teamCursorRef.current
           : viewActiveId
         : viewActiveId;
+
+  const activeEmotesMap = useMemo(() => {
+    const raw = isOnline ? onlineRoom.emotes ?? {} : localEmotes;
+    const filtered: Record<number, PlayerEmote> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (v && emoteTick - v.at < EMOTE_TTL_MS) {
+        filtered[Number(k)] = v;
+      }
+    }
+    return filtered;
+  }, [emoteTick, isOnline, localEmotes, onlineRoom]);
+
+  const hasVisibleEmotes = Object.keys(activeEmotesMap).length > 0;
+  useEffect(() => {
+    if (!hasVisibleEmotes) return;
+    const id = window.setInterval(() => setEmoteTick(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [hasVisibleEmotes]);
+
+  const handleSendEmote = useCallback(
+    (emote: EmoteId) => {
+      if (isOnline) {
+        void postOnline("emote", { emote });
+        return;
+      }
+      sound.emote();
+      seqRef.current += 1;
+      const now = Date.now();
+      setEmoteTick(now);
+      setLocalEmotes((prev) => ({
+        ...prev,
+        [bottomPlayerId]: { id: emote, at: now, nonce: seqRef.current },
+      }));
+    },
+    [bottomPlayerId, isOnline, postOnline]
+  );
 
   const bottomPlayer =
     viewPlayers.find((p) => p.id === bottomPlayerId) ?? viewPlayers[0];
@@ -1096,7 +1223,7 @@ export function GunRouletteGame() {
             wDealer.skipped = false;
             skipChanged = true;
             triggerCallout(`${wDealer.name} TER-SKIP!`, "warn");
-            addLog(currentRound, wDealer.name, "Giliran dilewati (Borgol/Tuas).", "warn");
+            addLog(currentRound, wDealer.name, "Giliran dilewati (Borgol).", "warn");
             nextId = wHumans[teamCursorRef.current % wHumans.length].id;
           } else {
             nextId = wDealer.id;
@@ -1165,7 +1292,7 @@ export function GunRouletteGame() {
           cand.skipped = false;
           setPlayers([...cloned]);
           triggerCallout(`${cand.name} TER-SKIP!`, "warn");
-          addLog(currentRound, cand.name, "Giliran dilewati (Tuas).", "warn");
+          addLog(currentRound, cand.name, "Giliran dilewati (Borgol).", "warn");
           nextId = getNextAlivePlayerId(cloned, nextId);
           continue;
         }
@@ -1473,24 +1600,28 @@ export function GunRouletteGame() {
           addLog(round, "Panduan", "Selamat! Kamu sudah menguasai dasar Gun Roulette.", "system");
         }
       } else if (item === "lever") {
-        const nextP =
-          mode === "teamers" && !actor.isDealer
-            ? nextPlayers.find((p) => p.isDealer)
-            : nextPlayers.find(
-                (p) => p.id === getNextAlivePlayerId(nextPlayers, actorId)
-              );
-        if (nextP && nextP.id !== actorId) {
-          sound.lever();
-          nextP.skipped = true;
-          setPlayers(nextPlayers);
-          triggerCallout(`${nextP.name} DI-SKIP!`, "warn");
-          addLog(
-            round,
-            actor.name,
-            `Menarik Tuas → giliran ${nextP.name} akan dilewati.`,
-            "warn"
-          );
-        }
+        sound.lever();
+        const inverted = invertRemainingShells(chambers, currentIndex, totalShells);
+        setChambers(inverted);
+        setSoloPeekedShell((prev) =>
+          prev === "live" ? "blank" : prev === "blank" ? "live" : prev
+        );
+        setDealerKnownShell((prev) =>
+          prev === "live" ? "blank" : prev === "blank" ? "live" : prev
+        );
+        setSoloWalkieIntel((prev) =>
+          prev
+            ? { ...prev, shell: prev.shell === "live" ? "blank" : "live" }
+            : prev
+        );
+        setPlayers(nextPlayers);
+        triggerCallout("TUAS! LIVE ↔ BLANK DIBALIK", "item");
+        addLog(
+          round,
+          actor.name,
+          "Menarik Tuas → membalik semua peluru (LIVE ↔ BLANK).",
+          "item"
+        );
       } else if (item === "pocket_watch") {
         sound.spin();
         const respun = respinRemaining(chambers, currentIndex, totalShells);
@@ -2142,7 +2273,7 @@ export function GunRouletteGame() {
                     } HP saat ini (maks. ${
                       onlineRoom.maxHp + onlineRoom.maxPlayers
                     } HP · +1 alat/ronde)`
-                  : `${onlineRoom.maxHp} HP Awal${onlineRoom.maxPlayers >= 3 ? " · +Tuas" : ""}`}
+                  : `${onlineRoom.maxHp} HP Awal · Semua 9 Alat`}
               </p>
 
               {/* Player list */}
@@ -2160,6 +2291,7 @@ export function GunRouletteGame() {
                         <span className="truncate text-sm font-semibold text-stone-100">
                           {p.name}
                         </span>
+                        <EmoteBubble emote={activeEmotesMap[p.id]} />
                         {isMe && (
                           <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] text-amber-200">
                             Kamu
@@ -2204,6 +2336,14 @@ export function GunRouletteGame() {
                     </div>
                   );
                 })}
+              </div>
+
+              {/* Quick Emotes in Lobby */}
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-stone-800/80 bg-black/30 px-3 py-2">
+                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-stone-400">
+                  Ekspresi
+                </span>
+                <EmoteBar onSend={handleSendEmote} />
               </div>
 
               {onlineError && (
@@ -2286,8 +2426,9 @@ export function GunRouletteGame() {
                     <>
                       Kirim <strong className="text-stone-200">Link Undangan</strong>{" "}
                       atau kode <strong className="text-amber-200">{onlineRoom.code}</strong>{" "}
-                      ke teman. Saat 3–6 pemain ikut, alat{" "}
-                      <strong className="text-orange-300">Tuas</strong> otomatis aktif.
+                      ke teman. Semua 9 alat termasuk{" "}
+                      <strong className="text-orange-300">Tuas</strong> (balik LIVE ↔ BLANK)
+                      & <strong className="text-indigo-300">Borgol</strong> (10%) siap dipakai.
                     </>
                   )}
                 </p>
@@ -2421,6 +2562,7 @@ export function GunRouletteGame() {
                             <span className="truncate text-[11px] font-bold text-stone-100 md:text-sm">
                               {opp.name}
                             </span>
+                            <EmoteBubble emote={activeEmotesMap[opp.id]} compact />
                             {(opp.eliminated || opp.hp <= 0) && (
                               <span className="rounded bg-stone-800 px-1 py-0.5 font-mono text-[8px] text-stone-400 uppercase md:px-1.5 md:text-[9px]">
                                 KO
@@ -2521,6 +2663,7 @@ export function GunRouletteGame() {
                         {tm.name}
                         {isMe ? " (Kamu)" : ""}
                       </span>
+                      <EmoteBubble emote={activeEmotesMap[tm.id]} compact />
                       {tm.skipped && (
                         <span className="text-[8px] text-orange-300 uppercase">
                           Skip
@@ -2750,7 +2893,7 @@ export function GunRouletteGame() {
                   }
                   if (isTeamersActive) {
                     const dealer = viewPlayers.find((p) => p.isDealer);
-                    if (item === "lever" || item === "handcuffs") {
+                    if (item === "handcuffs") {
                       return !dealer || dealer.hp <= 0 || dealer.skipped;
                     }
                     if (item === "gloves") {
@@ -2766,40 +2909,49 @@ export function GunRouletteGame() {
                   });
                 }}
                 mobileHeader={
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-stone-800/70 bg-black/35 px-2.5 py-1.5">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <div
-                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${
-                          viewActiveId === bottomPlayer.id
-                            ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
-                            : "border-stone-700 bg-black/40 text-stone-400"
-                        }`}
-                      >
-                        <User className="h-3.5 w-3.5" />
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-stone-800/70 bg-black/35 px-2.5 py-1">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <div
+                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${
+                            viewActiveId === bottomPlayer.id
+                              ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
+                              : "border-stone-700 bg-black/40 text-stone-400"
+                          }`}
+                        >
+                          <User className="h-3.5 w-3.5" />
+                        </div>
+                        <span className="truncate text-xs font-bold text-stone-100">
+                          {bottomPlayer.name}
+                        </span>
+                        <EmoteBubble emote={activeEmotesMap[bottomPlayer.id]} compact />
+                        {bottomPlayer.skipped && (
+                          <span className="rounded bg-orange-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-orange-300 uppercase">
+                            Skip
+                          </span>
+                        )}
+                        {viewActiveId === bottomPlayer.id && viewOvercharge && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-amber-200">
+                            <Zap className="h-2.5 w-2.5" /> 2×
+                          </span>
+                        )}
                       </div>
-                      <span className="truncate text-xs font-bold text-stone-100">
-                        {bottomPlayer.name}
-                      </span>
-                      {bottomPlayer.skipped && (
-                        <span className="rounded bg-orange-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-orange-300 uppercase">
-                          Skip
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <HpPips
+                          hp={bottomPlayer.hp}
+                          maxHp={bottomPlayer.maxHp}
+                          isCurrent={viewActiveId === bottomPlayer.id}
+                        />
+                        <span className="font-mono text-[10px] text-stone-400">
+                          {bottomPlayer.hp}/{bottomPlayer.maxHp}
                         </span>
-                      )}
-                      {viewActiveId === bottomPlayer.id && viewOvercharge && (
-                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-amber-200">
-                          <Zap className="h-2.5 w-2.5" /> 2×
-                        </span>
-                      )}
+                      </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <HpPips
-                        hp={bottomPlayer.hp}
-                        maxHp={bottomPlayer.maxHp}
-                        isCurrent={viewActiveId === bottomPlayer.id}
-                      />
-                      <span className="font-mono text-[10px] text-stone-400">
-                        {bottomPlayer.hp}/{bottomPlayer.maxHp}
+                    <div className="flex items-center justify-between px-0.5">
+                      <span className="font-mono text-[8px] uppercase tracking-[0.14em] text-stone-500">
+                        Emote
                       </span>
+                      <EmoteBar onSend={handleSendEmote} compact />
                     </div>
                   </div>
                 }
@@ -2818,6 +2970,7 @@ export function GunRouletteGame() {
                       <span className="max-w-[140px] truncate text-sm font-bold text-stone-100">
                         {bottomPlayer.name}
                       </span>
+                      <EmoteBubble emote={activeEmotesMap[bottomPlayer.id]} />
                       <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] text-amber-200 uppercase">
                         {isOnline ? "Kamu" : "Aktif"}
                       </span>
@@ -2841,6 +2994,9 @@ export function GunRouletteGame() {
                       {bottomPlayer.hp}/{bottomPlayer.maxHp} HP ·{" "}
                       {bottomPlayer.items.length}/8 Alat
                     </span>
+                    <div className="mt-0.5">
+                      <EmoteBar onSend={handleSendEmote} />
+                    </div>
                   </div>
                 }
               />

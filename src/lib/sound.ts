@@ -206,8 +206,16 @@ class SoundEngine {
   }
 
   public lever() {
-    this.playTone(300, 120, 0.09, "square", 0.1, 0);
-    this.playTone(180, 90, 0.12, "square", 0.09, 0.1);
+    this.playTone(300, 120, 0.08, "square", 0.095, 0);
+    this.playTone(180, 90, 0.09, "square", 0.085, 0.07);
+    this.playTone(480, 760, 0.11, "triangle", 0.08, 0.14);
+    this.playTone(760, 480, 0.11, "triangle", 0.07, 0.21);
+  }
+
+  /** Soft playful pop when sending a face emote */
+  public emote() {
+    this.playTone(540, 820, 0.07, "sine", 0.085, 0);
+    this.playTone(820, 680, 0.06, "triangle", 0.055, 0.055);
   }
 
   /** Metallic ratchet double-click when locking a player with Borgol */
