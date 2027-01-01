@@ -31,6 +31,7 @@ const CHANGELOG: UpdateEntry[] = [
       "Aturan Pisau dipertegas: 2× DMG tidak bisa ditimpa 2× dan terkunci dengan label AKTIF hingga tembakan selesai.",
       "Layout mobile zero-scroll (100dvh): semua 8 slot alat, silinder, dan tombol aksi muat 1 layar penuh + drawer Log & Chat.",
       "Database Neon Postgres terhubung ke Vercel agar room Multiplayer Online stabil lintas perangkat & server.",
+      "Perbaikan bug Teamers Lokal/Online (stale closure Minum Soda, cegah zombie game saat pemain keluar di tengah resolving, reset status Borgol/Tuas lintas ronde, SFX menang/kalah Online, skip intro khusus host, & sinkronisasi label).",
       "Perbaikan 11 bug (link undangan ?room=, giliran saat pemain keluar, nonce intip, SFX online alat, fallback salin LAN, dan update SW).",
     ],
   },

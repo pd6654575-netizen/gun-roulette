@@ -249,6 +249,7 @@ export function GunRouletteGame() {
   const lastOnlineEventRef = useRef<number>(0);
   const lastOnlineSpinRef = useRef<boolean>(false);
   const lastOnlineChatRef = useRef<number>(0);
+  const lastOnlinePhaseRef = useRef<GamePhase>("lobby");
 
   const schedule = useCallback((fn: () => void, ms: number) => {
     const id = window.setTimeout(() => {
@@ -321,6 +322,7 @@ export function GunRouletteGame() {
         lastOnlineEventRef.current = data.state.lastEvent?.nonce ?? 0;
         lastOnlineSpinRef.current = data.state.isSpinning;
         lastOnlineChatRef.current = data.state.chat.length;
+        lastOnlinePhaseRef.current = data.state.phase;
       } catch {
         // Leave on menu
       }
@@ -416,6 +418,17 @@ export function GunRouletteGame() {
         lastOnlineChatRef.current = snap.chat.length;
         setUnreadChat((prev) => prev + added);
       }
+
+      if (snap.phase === "gameover" && lastOnlinePhaseRef.current !== "gameover") {
+        const winner = snap.players.find((p) => p.id === snap.winnerId);
+        const didWin =
+          snap.roomMode === "teamers"
+            ? Boolean(winner && !winner.isDealer)
+            : snap.winnerId === myPlayerId;
+        if (didWin) sound.win();
+        else sound.lose();
+      }
+      lastOnlinePhaseRef.current = snap.phase;
 
       setOnlineRoom(snap);
     },
@@ -574,7 +587,9 @@ export function GunRouletteGame() {
       addLog(
         nextRound,
         "Meja",
-        `Ronde ${nextRound}: ${generated.liveCount} LIVE · ${generated.blankCount} BLANK dimuat (+2 alat).`,
+        isTeamers
+          ? `Ronde ${nextRound}: ${generated.liveCount} LIVE · ${generated.blankCount} BLANK dimuat (Tim +2 alat, Dealer +1 alat).`
+          : `Ronde ${nextRound}: ${generated.liveCount} LIVE · ${generated.blankCount} BLANK dimuat (+2 alat).`,
         "system"
       );
 
@@ -588,7 +603,7 @@ export function GunRouletteGame() {
         }, 1050);
       }, 1750);
     },
-    [addLog, schedule]
+    [addLog, mode, schedule]
   );
 
   const startLocalMatch = useCallback(
@@ -835,6 +850,7 @@ export function GunRouletteGame() {
         lastOnlineEventRef.current = data.state.lastEvent?.nonce ?? 0;
         lastOnlineSpinRef.current = data.state.isSpinning;
         lastOnlineChatRef.current = data.state.chat.length;
+        lastOnlinePhaseRef.current = data.state.phase;
         return null;
       } catch {
         return "Gagal terhubung ke server room.";
@@ -878,6 +894,7 @@ export function GunRouletteGame() {
         lastOnlineEventRef.current = data.state.lastEvent?.nonce ?? 0;
         lastOnlineSpinRef.current = data.state.isSpinning;
         lastOnlineChatRef.current = data.state.chat.length;
+        lastOnlinePhaseRef.current = data.state.phase;
         return null;
       } catch {
         return "Gagal terhubung ke server room.";
@@ -1050,44 +1067,50 @@ export function GunRouletteGame() {
 
         const shooter = latestPlayers.find((p) => p.id === shooterId);
         const shooterIsDealer = Boolean(shooter?.isDealer);
+        const workingPlayers = latestPlayers.map((p) => ({ ...p }));
+        const wDealer = workingPlayers.find((p) => p.isDealer)!;
+        const wHumans = workingPlayers.filter((p) => !p.isDealer);
+        let skipChanged = false;
 
         let nextId: number;
         if (keepTurn) {
           nextId = shooterId;
         } else if (shooterIsDealer) {
           // After Dealer -> next team member in rotation (respecting skipped/Borgol)
-          let candidate = humans[teamCursorRef.current % humans.length];
-          if (candidate && candidate.skipped) {
-            const cloned = latestPlayers.map((p) =>
-              p.id === candidate.id ? { ...p, skipped: false } : { ...p }
-            );
-            setPlayers(cloned);
+          let candidate = wHumans[teamCursorRef.current % wHumans.length];
+          let guard = 0;
+          while (candidate && candidate.skipped && guard < wHumans.length) {
+            guard += 1;
+            candidate.skipped = false;
+            skipChanged = true;
             triggerCallout(`${candidate.name} TER-SKIP!`, "warn");
             addLog(currentRound, candidate.name, "Giliran dilewati (Borgol).", "warn");
-            teamCursorRef.current = (teamCursorRef.current + 1) % humans.length;
-            candidate = humans[teamCursorRef.current % humans.length];
+            teamCursorRef.current = (teamCursorRef.current + 1) % wHumans.length;
+            candidate = wHumans[teamCursorRef.current % wHumans.length];
           }
           nextId = candidate.id;
         } else {
           // After Team Member -> advance team cursor, then Dealer
-          teamCursorRef.current = (teamCursorRef.current + 1) % humans.length;
-          if (dealer.skipped) {
-            const cloned = latestPlayers.map((p) =>
-              p.id === dealer.id ? { ...p, skipped: false } : { ...p }
-            );
-            setPlayers(cloned);
-            triggerCallout(`${dealer.name} TER-SKIP!`, "warn");
-            addLog(currentRound, dealer.name, "Giliran dilewati (Borgol/Tuas).", "warn");
-            nextId = humans[teamCursorRef.current % humans.length].id;
+          teamCursorRef.current = (teamCursorRef.current + 1) % wHumans.length;
+          if (wDealer.skipped) {
+            wDealer.skipped = false;
+            skipChanged = true;
+            triggerCallout(`${wDealer.name} TER-SKIP!`, "warn");
+            addLog(currentRound, wDealer.name, "Giliran dilewati (Borgol/Tuas).", "warn");
+            nextId = wHumans[teamCursorRef.current % wHumans.length].id;
           } else {
-            nextId = dealer.id;
+            nextId = wDealer.id;
           }
+        }
+
+        if (skipChanged) {
+          setPlayers(workingPlayers);
         }
 
         if (nextIdx >= currentTotal) {
           addLog(currentRound, "Meja", "Silinder kosong — memuat ronde baru...", "system");
           schedule(() => {
-            beginLocalRound(currentRound + 1, latestPlayers, nextId, "teamers");
+            beginLocalRound(currentRound + 1, workingPlayers, nextId, "teamers");
           }, 550);
           return;
         }
@@ -1393,7 +1416,7 @@ export function GunRouletteGame() {
 
         schedule(() => {
           if (nextIdx >= totalShells) {
-            beginLocalRound(round + 1, nextPlayers, actorId);
+            beginLocalRound(round + 1, nextPlayers, actorId, mode);
           } else {
             setPhase("playing");
           }
@@ -1602,6 +1625,7 @@ export function GunRouletteGame() {
           }
           return;
         }
+        sound.click();
         setHandcuffModalOpen(true);
         return;
       }
@@ -1648,7 +1672,7 @@ export function GunRouletteGame() {
         executeLocalItem("gloves", { targetPlayerId, itemIndex });
       }
     },
-    [executeLocalItem, isOnline, postOnline, viewOvercharge]
+    [executeLocalItem, isOnline, postOnline]
   );
 
   const handleSkipIntro = useCallback(() => {
@@ -2115,7 +2139,9 @@ export function GunRouletteGame() {
                 {onlineRoom.roomMode === "teamers"
                   ? `${onlineRoom.maxHp} HP Team · Dealer ${
                       onlineRoom.maxHp + Math.max(2, onlineRoom.players.length)
-                    } HP (+1 alat/ronde)`
+                    } HP saat ini (maks. ${
+                      onlineRoom.maxHp + onlineRoom.maxPlayers
+                    } HP · +1 alat/ronde)`
                   : `${onlineRoom.maxHp} HP Awal${onlineRoom.maxPlayers >= 3 ? " · +Tuas" : ""}`}
               </p>
 
@@ -2609,13 +2635,19 @@ export function GunRouletteGame() {
                       Urutan peluru akan diacak setelah silinder diputar
                     </span>
                   )}
-                  <button
-                    type="button"
-                    onClick={handleSkipIntro}
-                    className="rounded-full border border-amber-400/50 bg-amber-500/15 px-4 py-1 font-mono text-[11px] font-semibold tracking-wider text-amber-200 uppercase transition hover:bg-amber-500/25"
-                  >
-                    Putar & Mulai →
-                  </button>
+                  {!isOnline || amHost ? (
+                    <button
+                      type="button"
+                      onClick={handleSkipIntro}
+                      className="rounded-full border border-amber-400/50 bg-amber-500/15 px-4 py-1 font-mono text-[11px] font-semibold tracking-wider text-amber-200 uppercase transition hover:bg-amber-500/25"
+                    >
+                      Putar & Mulai →
+                    </button>
+                  ) : (
+                    <span className="font-mono text-[10px] tracking-wider text-amber-200/75 uppercase">
+                      Memutar otomatis...
+                    </span>
+                  )}
                 </div>
               )}
             </div>

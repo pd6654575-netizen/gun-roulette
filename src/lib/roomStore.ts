@@ -1338,26 +1338,58 @@ export async function leaveRoom(
     if (room.status === "playing") {
       if (isTeamersRoom(room)) {
         const dealer = getDealerPlayer(room);
-        const cursor = (room.teamCursor ?? 0) % humans.length;
-        room.teamCursor = cursor;
-        const nextHumanId = humans[cursor].id;
-        if (
-          room.pending?.kind === "after_shot" &&
-          room.pending.shooterId === playerId
-        ) {
-          room.pending.keepTurn = false;
-          room.pending.shooterId = dealer?.id ?? nextHumanId;
-        }
-        if (room.activePlayer === playerId && room.phase === "playing") {
-          room.activePlayer = nextHumanId;
-        } else if (room.activePlayer === playerId && room.phase === "resolving") {
+        const teamHp = humans[0]?.hp ?? 0;
+
+        // Check win/loss first so leaving during resolving never creates a zombie 0-HP match
+        if (!dealer || dealer.hp <= 0) {
+          room.winnerId = humans[0]?.id ?? room.hostPlayerId;
+          room.status = "gameover";
+          room.phase = "gameover";
           room.pending = null;
           room.isSpinning = false;
-          if (room.currentIndex >= room.totalShells) {
-            setupRound(room, room.round + 1, nextHumanId);
-          } else {
-            room.activePlayer = nextHumanId;
-            room.phase = "playing";
+        } else if (teamHp <= 0) {
+          room.winnerId = dealer.id;
+          room.status = "gameover";
+          room.phase = "gameover";
+          room.pending = null;
+          room.isSpinning = false;
+        } else {
+          let cursor = (room.teamCursor ?? 0) % humans.length;
+          const pickNextHumanId = () => {
+            let candidate = humans[cursor];
+            let guard = 0;
+            while (candidate && candidate.skipped && guard < humans.length) {
+              guard += 1;
+              candidate.skipped = false;
+              setCallout(room, `${candidate.name} TER-SKIP!`, "warn");
+              pushLog(room, candidate.name, "Giliran dilewati (Borgol).", "warn");
+              cursor = (cursor + 1) % humans.length;
+              candidate = humans[cursor];
+            }
+            room.teamCursor = cursor;
+            return candidate.id;
+          };
+
+          room.teamCursor = cursor;
+          if (
+            room.pending?.kind === "after_shot" &&
+            room.pending.shooterId === playerId
+          ) {
+            room.pending.keepTurn = false;
+            room.pending.shooterId = dealer.id;
+          }
+          if (room.activePlayer === playerId && room.phase === "playing") {
+            room.activePlayer = pickNextHumanId();
+          } else if (room.activePlayer === playerId && room.phase === "resolving") {
+            room.pending = null;
+            room.isSpinning = false;
+            const nextHumanId = pickNextHumanId();
+            if (room.currentIndex >= room.totalShells) {
+              setupRound(room, room.round + 1, nextHumanId);
+            } else {
+              room.activePlayer = nextHumanId;
+              room.phase = "playing";
+            }
           }
         }
       } else {
@@ -1367,24 +1399,44 @@ export async function leaveRoom(
           room.status = "gameover";
           room.phase = "gameover";
           room.pending = null;
+          room.isSpinning = false;
         } else {
-          const nextActive = aliveIds.includes(nextClockwiseId)
-            ? nextClockwiseId
-            : aliveIds[0];
+          const resolveNextActive = () => {
+            let nextActive = aliveIds.includes(nextClockwiseId)
+              ? nextClockwiseId
+              : aliveIds[0];
+            let skipGuard = 0;
+            while (skipGuard < room.players.length) {
+              skipGuard += 1;
+              const cand = room.players.find((p) => p.id === nextActive);
+              if (cand && cand.skipped) {
+                cand.skipped = false;
+                setCallout(room, `${cand.name} TER-SKIP!`, "warn");
+                pushLog(room, cand.name, "Giliran dilewati (Borgol/Tuas).", "warn");
+                nextActive = getNextAlivePlayerId(room.players, nextActive);
+                continue;
+              }
+              break;
+            }
+            return nextActive;
+          };
 
           if (
             room.pending?.kind === "after_shot" &&
             room.pending.shooterId === playerId
           ) {
             room.pending.keepTurn = false;
-            room.pending.shooterId = nextActive;
+            room.pending.shooterId = aliveIds.includes(nextClockwiseId)
+              ? nextClockwiseId
+              : aliveIds[0];
           }
 
           if (room.activePlayer === playerId && room.phase === "playing") {
-            room.activePlayer = nextActive;
+            room.activePlayer = resolveNextActive();
           } else if (room.activePlayer === playerId && room.phase === "resolving") {
             room.pending = null;
             room.isSpinning = false;
+            const nextActive = resolveNextActive();
             if (room.currentIndex >= room.totalShells) {
               setupRound(room, room.round + 1, nextActive);
             } else {
@@ -1604,6 +1656,14 @@ export async function performRoomAction(
     }
 
     if (action.type === "skip_intro") {
+      if (playerId !== room.hostPlayerId) {
+        return {
+          result: {
+            error: "Hanya host yang dapat memutar silinder lebih awal.",
+            status: 403 as const,
+          },
+        };
+      }
       if (room.phase === "round_intro" && !room.isSpinning) {
         room.isSpinning = true;
         room.rotationDeg = Math.ceil(room.rotationDeg / 360) * 360 + 720;

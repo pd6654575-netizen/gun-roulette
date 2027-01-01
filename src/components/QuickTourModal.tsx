@@ -64,8 +64,8 @@ const SLIDES: TourSlide[] = [
     title: "Online Real-Time & Lokal",
     body: "Pilih cara main yang paling seru bersama teman-temanmu:",
     bullets: [
-      "Multiplayer Online (Non-NPC): buat room Publik/Privat, bagikan kode atau link undangan, chat & main real-time 2–6 pemain.",
-      "2–6 Player Lokal: main bergantian di 1 layar (Pass & Play) lengkap dengan modal intip rahasia.",
+      "Multiplayer Online (Non-NPC): buat room Publik/Privat (PvP Duel atau Teamers Co-op 2–6P vs Dealer), bagikan kode/link, chat & main real-time.",
+      "Lokal & Teamers Lokal: main bergantian di 1 layar (Pass & Play) 2–6 pemain.",
     ],
     icon: Globe,
   },
@@ -75,7 +75,7 @@ const SLIDES: TourSlide[] = [
     body: "Coba dulu Mode Latihan interaktif langkah demi langkah atau Latihan vs Dealer sebelum masuk ke duel online!",
     bullets: [
       "Mode Latihan: dipandu langsung cara memakai Kaca Pembesar, Uji Diri, Pisau, Tembak Lawan, dan Obat.",
-      "Latihan vs Dealer: duel bebas melawan AI (Santai / Sedang / Sulit) untuk mengasah insting peluang.",
+      "Latihan vs Dealer: duel bebas melawan AI (Mudah / Sedang / Sulit) untuk mengasah insting peluang.",
     ],
     icon: GraduationCap,
   },
