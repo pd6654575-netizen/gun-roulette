@@ -6,7 +6,8 @@ Game duel probabilitas silinder revolver bergaya **tabletop arcade** untuk **2�
 
 - **Tur Singkat (`pojok kanan atas`)** sebelum `PLAY A GAME`: 5 langkah visual menjelaskan tujuan, aksi, 8 alat, mode online/lokal, dan latihan.
 - **Mode Latihan (Interaktif)**: panduan langsung 5 langkah melawan *Target Latihan* (`Kaca Pembesar` → `Uji Diri` → `Pisau` → `Tembak Lawan` → `Obat`).
-- **Latihan vs Dealer**: duel solo melawan AI (`Santai`, `Sedang`, `Sulit`, `3–6 HP`) untuk latihan sebelum bermain online.
+- **Mode Teamers (Co-op 2–6 Pemain vs Dealer)**: pilih **HP Team** (`3–6 HP`) dan level Dealer (`Mudah`/`Sedang`/`Sulit`). Dealer mendapat **HP tambahan `+2/+3/+4/+5/+6`** sesuai jumlah pemain (`2–6P`) + **1 alat acak/ronde**. Setiap anggota tim bergiliran dengan Dealer (`P1 → Dealer → P2 → Dealer → ...`) dan seluruh tim berbagi **HP Team** bersama.
+- **Latihan vs Dealer**: duel solo melawan AI (`Mudah`, `Sedang`, `Sulit`, `3–6 HP`) untuk latihan sebelum bermain online.
 - **Multiplayer Online (100% Non-NPC, Real-Time SSE + Fallback Polling)**
   - **Lobi Room Terbuka** (`GET /api/rooms`) — lihat & gabung room publik yang sedang menunggu
   - **Buat Room Publik / Privat** untuk **2–6 pemain** dan **3–6 HP**

@@ -98,7 +98,7 @@ const TUTORIAL_STEPS = [
 ] as const;
 
 const DEALER_LABELS: Record<Difficulty, string> = {
-  rookie: "Santai",
+  rookie: "Mudah",
   sharp: "Sedang",
   high_roller: "Sulit",
 };
@@ -185,6 +185,7 @@ export function GunRouletteGame() {
   const [soloWalkieIntel, setSoloWalkieIntel] = useState<WalkieIntel | null>(null);
   const [dealerKnownShell, setDealerKnownShell] = useState<Shell | null>(null);
   const dealerBusyRef = useRef<boolean>(false);
+  const teamCursorRef = useRef<number>(0);
 
   // Local Pass & Play state (2-6 real players, zero NPC)
   const [phase, setPhase] = useState<GamePhase>("lobby");
@@ -518,17 +519,31 @@ export function GunRouletteGame() {
     };
   }, [applyOnlineSnapshot, mode, onlineSession]);
 
-  // Offline local round loader (2-6 real players)
+  // Offline local round loader (2-6 real players, Dealer, or Teamers)
   const beginLocalRound = useCallback(
-    (nextRound: number, nextPlayers: PlayerState[], starterId: number) => {
-      const generated = generateRoundCylinder(nextRound, nextPlayers.length);
+    (
+      nextRound: number,
+      nextPlayers: PlayerState[],
+      starterId: number,
+      overrideMode?: GameMode
+    ) => {
+      const activeMode = overrideMode ?? mode;
+      const isTeamers = activeMode === "teamers";
+      const humanCount = isTeamers
+        ? nextPlayers.filter((p) => !p.isDealer).length
+        : nextPlayers.length;
+      const generated = generateRoundCylinder(
+        nextRound,
+        isTeamers ? Math.max(2, humanCount) : nextPlayers.length
+      );
       const updatedPlayers = nextPlayers.map((p) => {
         if (p.hp <= 0 || p.eliminated) return { ...p, skipped: false };
+        // In Teamers mode, Dealer gets 1 random item per round as specified
+        const dealCount = isTeamers && p.isDealer ? 1 : 2;
         return {
           ...p,
-          // Preserve Tuas (skipped) across round reload when nextRound > 1
           skipped: nextRound > 1 ? p.skipped : false,
-          items: dealItems(p.items, nextPlayers.length, 2),
+          items: dealItems(p.items, nextPlayers.length, dealCount),
         };
       });
 
@@ -603,7 +618,7 @@ export function GunRouletteGame() {
           )
       );
 
-      beginLocalRound(1, created, 0);
+      beginLocalRound(1, created, 0, "local");
     },
     [beginLocalRound, clearTimers]
   );
@@ -637,7 +652,57 @@ export function GunRouletteGame() {
         ),
       ];
 
-      beginLocalRound(1, created, 0);
+      beginLocalRound(1, created, 0, "dealer");
+    },
+    [beginLocalRound, clearTimers]
+  );
+
+  const startTeamersMatch = useCallback(
+    (config: {
+      teamMaxHp: number;
+      difficulty: Difficulty;
+      playerCount: number;
+      playerNames: string[];
+    }) => {
+      clearTimers();
+      dealerBusyRef.current = false;
+      teamCursorRef.current = 0;
+      saveSession(null);
+      setOnlineSession(null);
+      setOnlineRoom(null);
+      setOnlineError(null);
+      setMode("teamers");
+      setDealerDifficulty(config.difficulty);
+      setInMenu(false);
+      setTutorialDone(false);
+      setWinnerId(null);
+      setLogs([]);
+      setShotVisual(null);
+      setCallout(null);
+      setSelectedTargetId(config.playerCount);
+
+      const teamPlayers: PlayerState[] = Array.from(
+        { length: config.playerCount },
+        (_, i) =>
+          createInitialPlayer(
+            i,
+            config.playerNames[i] ?? `Pemain ${i + 1}`,
+            config.teamMaxHp,
+            true,
+            false
+          )
+      );
+      // Dealer gets +2/3/4/5/6 bonus HP based on 2/3/4/5/6 team players
+      const dealerMaxHp = config.teamMaxHp + config.playerCount;
+      const dealer = createInitialPlayer(
+        config.playerCount,
+        `Dealer (${DEALER_LABELS[config.difficulty]})`,
+        dealerMaxHp,
+        true,
+        true
+      );
+
+      beginLocalRound(1, [...teamPlayers, dealer], 0, "teamers");
     },
     [beginLocalRound, clearTimers]
   );
@@ -893,16 +958,29 @@ export function GunRouletteGame() {
     ? onlineSession?.playerId ?? 0
     : mode === "dealer" || mode === "tutorial"
       ? 0
-      : viewActiveId;
+      : mode === "teamers"
+        ? viewPlayers[viewActiveId]?.isDealer
+          ? teamCursorRef.current
+          : viewActiveId
+        : viewActiveId;
 
   const bottomPlayer =
     viewPlayers.find((p) => p.id === bottomPlayerId) ?? viewPlayers[0];
   const activeObj =
     viewPlayers.find((p) => p.id === viewActiveId) ?? viewPlayers[0];
-  const topPlayers = viewPlayers.filter((p) => p.id !== bottomPlayer.id);
-  const aliveRivalsOfActive = viewPlayers.filter(
-    (p) => p.id !== activeObj.id && p.hp > 0 && !p.eliminated
-  );
+  const topPlayers =
+    mode === "teamers"
+      ? viewPlayers.filter((p) => p.isDealer)
+      : viewPlayers.filter((p) => p.id !== bottomPlayer.id);
+  const teamMembers = mode === "teamers" ? viewPlayers.filter((p) => !p.isDealer) : [];
+  const aliveRivalsOfActive =
+    mode === "teamers"
+      ? activeObj.isDealer
+        ? teamMembers
+        : viewPlayers.filter((p) => p.isDealer && p.hp > 0)
+      : viewPlayers.filter(
+          (p) => p.id !== activeObj.id && p.hp > 0 && !p.eliminated
+        );
 
   const effectiveTargetId = useMemo(() => {
     if (
@@ -943,6 +1021,76 @@ export function GunRouletteGame() {
       currentTotal: number,
       currentRound: number
     ) => {
+      // Teamers mode: strict alternating Player_i <-> Dealer with shared Team HP
+      if (mode === "teamers") {
+        const dealer = latestPlayers.find((p) => p.isDealer);
+        const humans = latestPlayers.filter((p) => !p.isDealer);
+        const teamHp = humans[0]?.hp ?? 0;
+
+        if (!dealer || dealer.hp <= 0) {
+          setWinnerId(humans[0]?.id ?? 0);
+          setPhase("gameover");
+          sound.win();
+          addLog(currentRound, "Tim Pemain", "Mengalahkan Dealer!", "system");
+          return;
+        }
+        if (teamHp <= 0) {
+          setWinnerId(dealer.id);
+          setPhase("gameover");
+          sound.lose();
+          addLog(currentRound, dealer.name, "Mengalahkan seluruh tim!", "system");
+          return;
+        }
+
+        const shooter = latestPlayers.find((p) => p.id === shooterId);
+        const shooterIsDealer = Boolean(shooter?.isDealer);
+
+        let nextId: number;
+        if (keepTurn) {
+          nextId = shooterId;
+        } else if (shooterIsDealer) {
+          // After Dealer -> next team member in rotation (respecting skipped/Borgol)
+          let candidate = humans[teamCursorRef.current % humans.length];
+          if (candidate && candidate.skipped) {
+            const cloned = latestPlayers.map((p) =>
+              p.id === candidate.id ? { ...p, skipped: false } : { ...p }
+            );
+            setPlayers(cloned);
+            triggerCallout(`${candidate.name} TER-SKIP!`, "warn");
+            addLog(currentRound, candidate.name, "Giliran dilewati (Borgol).", "warn");
+            teamCursorRef.current = (teamCursorRef.current + 1) % humans.length;
+            candidate = humans[teamCursorRef.current % humans.length];
+          }
+          nextId = candidate.id;
+        } else {
+          // After Team Member -> advance team cursor, then Dealer
+          teamCursorRef.current = (teamCursorRef.current + 1) % humans.length;
+          if (dealer.skipped) {
+            const cloned = latestPlayers.map((p) =>
+              p.id === dealer.id ? { ...p, skipped: false } : { ...p }
+            );
+            setPlayers(cloned);
+            triggerCallout(`${dealer.name} TER-SKIP!`, "warn");
+            addLog(currentRound, dealer.name, "Giliran dilewati (Borgol/Tuas).", "warn");
+            nextId = humans[teamCursorRef.current % humans.length].id;
+          } else {
+            nextId = dealer.id;
+          }
+        }
+
+        if (nextIdx >= currentTotal) {
+          addLog(currentRound, "Meja", "Silinder kosong — memuat ronde baru...", "system");
+          schedule(() => {
+            beginLocalRound(currentRound + 1, latestPlayers, nextId, "teamers");
+          }, 550);
+          return;
+        }
+
+        setActivePlayer(nextId);
+        setPhase("playing");
+        return;
+      }
+
       const aliveIds = getAlivePlayerIds(latestPlayers);
       if (aliveIds.length <= 1) {
         const winner = aliveIds[0] ?? 0;
@@ -998,7 +1146,7 @@ export function GunRouletteGame() {
       setActivePlayer(nextId);
       setPhase("playing");
     },
-    [addLog, beginLocalRound, schedule, triggerCallout]
+    [addLog, beginLocalRound, mode, schedule, triggerCallout]
   );
 
   const executeLocalShot = useCallback(
@@ -1030,8 +1178,19 @@ export function GunRouletteGame() {
       shooter.stats.shotsFired += 1;
 
       if (shell === "live") {
-        target.hp = Math.max(0, target.hp - dmg);
-        if (target.hp === 0) target.eliminated = true;
+        if (mode === "teamers" && !target.isDealer) {
+          // Shared Team HP: every teammate drops HP together!
+          const newTeamHp = Math.max(0, target.hp - dmg);
+          for (const p of nextPlayers) {
+            if (!p.isDealer) {
+              p.hp = newTeamHp;
+              if (newTeamHp === 0) p.eliminated = true;
+            }
+          }
+        } else {
+          target.hp = Math.max(0, target.hp - dmg);
+          if (target.hp === 0) target.eliminated = true;
+        }
         if (!isSelf) {
           shooter.stats.liveHitsDealt += 1;
           shooter.stats.damageDealt += dmg;
@@ -1046,9 +1205,13 @@ export function GunRouletteGame() {
         addLog(
           round,
           shooter.name,
-          isSelf
-            ? `Menguji diri sendiri → LIVE (−${dmg} HP).`
-            : `Menembak ${target.name} → LIVE (−${dmg} HP).`,
+          mode === "teamers" && !target.isDealer
+            ? isSelf
+              ? `Uji diri → LIVE (HP Team −${dmg})!`
+              : `Menembak ${target.name} → LIVE (HP Team −${dmg})!`
+            : isSelf
+              ? `Menguji diri sendiri → LIVE (−${dmg} HP).`
+              : `Menembak ${target.name} → LIVE (−${dmg} HP).`,
           "live"
         );
       } else {
@@ -1171,7 +1334,7 @@ export function GunRouletteGame() {
           setDealerKnownShell(nextShell);
           triggerCallout(`${actor.name} memakai Kaca Pembesar`, "item");
           addLog(round, actor.name, "Melihat isi peluru saat ini (Kaca Pembesar).", "item");
-        } else if (mode === "dealer" || mode === "tutorial") {
+        } else if (mode === "dealer" || mode === "tutorial" || mode === "teamers") {
           setSoloPeekedShell(nextShell);
           triggerCallout(
             `LIHAT: ${nextShell === "live" ? "LIVE" : "BLANK"}`,
@@ -1262,18 +1425,31 @@ export function GunRouletteGame() {
         );
       } else if (item === "medicine") {
         sound.heal();
-        actor.hp = Math.min(actor.maxHp, actor.hp + 1);
+        if (mode === "teamers" && !actor.isDealer) {
+          const healed = Math.min(actor.maxHp, actor.hp + 1);
+          for (const p of nextPlayers) {
+            if (!p.isDealer) p.hp = healed;
+          }
+          triggerCallout("HP TEAM +1", "item");
+          addLog(round, actor.name, "Memakai Obat (HP Team +1).", "item");
+        } else {
+          actor.hp = Math.min(actor.maxHp, actor.hp + 1);
+          triggerCallout("+1 HP PULIH", "item");
+          addLog(round, actor.name, "Memakai Obat (+1 HP).", "item");
+        }
         setPlayers(nextPlayers);
-        triggerCallout("+1 HP PULIH", "item");
-        addLog(round, actor.name, "Memakai Obat (+1 HP).", "item");
         if (mode === "tutorial" && tutorialStep === 4) {
           sound.win();
           setTutorialDone(true);
           addLog(round, "Panduan", "Selamat! Kamu sudah menguasai dasar Gun Roulette.", "system");
         }
       } else if (item === "lever") {
-        const nextId = getNextAlivePlayerId(nextPlayers, actorId);
-        const nextP = nextPlayers.find((p) => p.id === nextId);
+        const nextP =
+          mode === "teamers" && !actor.isDealer
+            ? nextPlayers.find((p) => p.isDealer)
+            : nextPlayers.find(
+                (p) => p.id === getNextAlivePlayerId(nextPlayers, actorId)
+              );
         if (nextP && nextP.id !== actorId) {
           sound.lever();
           nextP.skipped = true;
@@ -1313,7 +1489,7 @@ export function GunRouletteGame() {
           if (intel.relativeSlot === 1) setDealerKnownShell(intel.shell);
           triggerCallout(`${actor.name} memakai Walkie Talkie`, "item");
           addLog(round, actor.name, "Menyadap 1 isi peluru acak (Walkie Talkie).", "item");
-        } else if (mode === "dealer" || mode === "tutorial") {
+        } else if (mode === "dealer" || mode === "tutorial" || mode === "teamers") {
           setSoloWalkieIntel(intel);
           triggerCallout(
             `SINYAL #${intel.relativeSlot}: ${intel.shell.toUpperCase()}`,
@@ -1484,6 +1660,7 @@ export function GunRouletteGame() {
     }
     clearTimers();
     dealerBusyRef.current = false;
+    teamCursorRef.current = 0;
     setWinnerId(null);
     setLogs([]);
     setShotVisual(null);
@@ -1491,12 +1668,12 @@ export function GunRouletteGame() {
     const resetPlayers = players.map((p) =>
       createInitialPlayer(p.id, p.name, p.maxHp, true, p.isDealer)
     );
-    beginLocalRound(1, resetPlayers, 0);
+    beginLocalRound(1, resetPlayers, 0, mode);
   }, [beginLocalRound, clearTimers, isOnline, mode, players, postOnline, startTutorialMatch]);
 
-  // Dealer AI turn (only runs in optional solo Practice vs Dealer mode)
+  // Dealer AI turn (runs in optional solo Practice vs Dealer and Co-op Teamers modes)
   useEffect(() => {
-    if (mode !== "dealer" || phase !== "playing") {
+    if ((mode !== "dealer" && mode !== "teamers") || phase !== "playing") {
       dealerBusyRef.current = false;
       return;
     }
@@ -1508,7 +1685,12 @@ export function GunRouletteGame() {
     if (dealerBusyRef.current) return;
     dealerBusyRef.current = true;
 
-    const rival = players.find((p) => p.id !== actor.id) ?? players[0];
+    const rival =
+      mode === "teamers"
+        ? players.find((p) => !p.isDealer && p.id === teamCursorRef.current) ??
+          players.find((p) => !p.isDealer) ??
+          players[0]
+        : players.find((p) => p.id !== actor.id) ?? players[0];
     const counts = getRemainingCounts(chambers, currentIndex);
     const decision = decideDealerAction({
       difficulty: dealerDifficulty,
@@ -1632,8 +1814,14 @@ export function GunRouletteGame() {
             ? `${activeObj.name.toUpperCase()} BERPIKIR...`
             : `GILIRAN ${activeObj.name.toUpperCase()}`;
 
-  const stealableTargets = getStealablePlayers(viewPlayers, bottomPlayer.id);
-  const handcuffableTargets = getHandcuffablePlayers(viewPlayers, bottomPlayer.id);
+  const stealableTargets =
+    mode === "teamers"
+      ? getStealablePlayers(viewPlayers, bottomPlayer.id).filter((p) => p.isDealer)
+      : getStealablePlayers(viewPlayers, bottomPlayer.id);
+  const handcuffableTargets =
+    mode === "teamers"
+      ? getHandcuffablePlayers(viewPlayers, bottomPlayer.id).filter((p) => p.isDealer)
+      : getHandcuffablePlayers(viewPlayers, bottomPlayer.id);
 
   // Auto-close modals if targets become empty
   useEffect(() => {
@@ -1836,6 +2024,7 @@ export function GunRouletteGame() {
               initialRoomCode={inviteCode}
               onStartLocal={startLocalMatch}
               onStartDealer={startDealerMatch}
+              onStartTeamers={startTeamersMatch}
               onStartTutorial={startTutorialMatch}
               onCreateOnline={handleCreateOnline}
               onJoinOnline={handleJoinOnline}
@@ -2241,6 +2430,31 @@ export function GunRouletteGame() {
               })}
             </div>
 
+            {/* Teamers Co-op Roster Strip (shared Team HP + alternating turn order) */}
+            {mode === "teamers" && teamMembers.length > 0 && (
+              <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto rounded-xl border border-fuchsia-500/30 bg-fuchsia-950/25 px-2.5 py-1.5">
+                <span className="shrink-0 font-mono text-[10px] font-bold uppercase tracking-wider text-fuchsia-200">
+                  HP Team {teamMembers[0].hp}/{teamMembers[0].maxHp}
+                </span>
+                <span className="text-stone-600">·</span>
+                {teamMembers.map((tm) => {
+                  const activeTm = viewActiveId === tm.id;
+                  return (
+                    <span
+                      key={tm.id}
+                      className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                        activeTm
+                          ? "border-amber-400 bg-amber-500/20 text-amber-100"
+                          : "border-stone-700 bg-black/40 text-stone-400"
+                      }`}
+                    >
+                      {tm.name}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
             {/* Center Stage: Revolver Cylinder (flex-1 so it breathes gracefully on any phone) */}
             <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center py-0.5 md:flex-none">
               {viewCallout && (
@@ -2267,7 +2481,7 @@ export function GunRouletteGame() {
                 isSpinning={viewIsSpinning}
                 revealAll={viewPhase === "round_intro" && !viewIsSpinning}
                 peekedShell={
-                  mode === "dealer" || mode === "tutorial"
+                  mode === "dealer" || mode === "tutorial" || mode === "teamers"
                     ? soloPeekedShell
                     : showOnlinePeekPill && onlineRoom
                       ? onlineRoom.myPeek
@@ -2445,6 +2659,15 @@ export function GunRouletteGame() {
                     if (tutorialStep === 2) return item !== "knife";
                     if (tutorialStep === 4) return item !== "medicine";
                     return true;
+                  }
+                  if (mode === "teamers") {
+                    const dealer = viewPlayers.find((p) => p.isDealer);
+                    if (item === "lever" || item === "handcuffs") {
+                      return !dealer || dealer.hp <= 0 || dealer.skipped;
+                    }
+                    if (item === "gloves") {
+                      return !dealer || dealer.hp <= 0 || !dealer.items.some((it) => it !== "gloves");
+                    }
                   }
                   return isItemDisabledForPlayer({
                     item,
@@ -2698,8 +2921,11 @@ export function GunRouletteGame() {
               <Trophy className="h-7 w-7" />
             </div>
             <h2 className="mt-3 font-display text-2xl font-extrabold tracking-wider text-amber-100">
-              {viewPlayers.find((p) => p.id === viewWinnerId)?.name ?? "Pemain"}{" "}
-              Menang!
+              {mode === "teamers"
+                ? viewPlayers.find((p) => p.id === viewWinnerId)?.isDealer
+                  ? "Dealer Menang!"
+                  : "Tim Pemain Menang!"
+                : `${viewPlayers.find((p) => p.id === viewWinnerId)?.name ?? "Pemain"} Menang!`}
             </h2>
             <p className="mt-1 font-mono text-xs uppercase tracking-widest text-stone-400">
               Selesai di Ronde {viewRound}

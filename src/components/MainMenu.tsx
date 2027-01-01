@@ -19,7 +19,7 @@ import {
 import { sound } from "@/lib/sound";
 import type { Difficulty, GameMode, PublicRoomListing } from "@/lib/types";
 
-interface MainMenuProps {
+export interface MainMenuProps {
   initialRoomCode?: string;
   onStartLocal: (config: {
     maxHp: number;
@@ -27,6 +27,12 @@ interface MainMenuProps {
     playerNames: string[];
   }) => void;
   onStartDealer: (config: { maxHp: number; difficulty: Difficulty }) => void;
+  onStartTeamers: (config: {
+    teamMaxHp: number;
+    difficulty: Difficulty;
+    playerCount: number;
+    playerNames: string[];
+  }) => void;
   onStartTutorial: () => void;
   onCreateOnline: (config: {
     hostName: string;
@@ -47,7 +53,7 @@ const HP_LIST = [3, 4, 5, 6] as const;
 const PLAYER_COUNTS = [2, 3, 4, 5, 6] as const;
 
 const DEALER_LEVELS: Record<Difficulty, { label: string; desc: string }> = {
-  rookie: { label: "Santai", desc: "Cocok pemula" },
+  rookie: { label: "Mudah", desc: "Cocok pemula" },
   sharp: { label: "Sedang", desc: "Hitung peluang" },
   high_roller: { label: "Sulit", desc: "Agresif & taktis" },
 };
@@ -56,6 +62,7 @@ export function MainMenu({
   initialRoomCode = "",
   onStartLocal,
   onStartDealer,
+  onStartTeamers,
   onStartTutorial,
   onCreateOnline,
   onJoinOnline,
@@ -184,6 +191,18 @@ export function MainMenu({
       return;
     }
 
+    if (mode === "teamers") {
+      onStartTeamers({
+        teamMaxHp: hp,
+        difficulty: dealerLevel,
+        playerCount: localCount,
+        playerNames: localNames
+          .slice(0, localCount)
+          .map((n, i) => n.trim() || `Pemain ${i + 1}`),
+      });
+      return;
+    }
+
     if (mode === "local") {
       onStartLocal({
         maxHp: hp,
@@ -297,29 +316,29 @@ export function MainMenu({
         </span>
       </div>
 
-      {/* 4 Mode Cards: Online (Non-NPC), 2-6P Lokal, Latihan vs Dealer, Mode Latihan */}
-      <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      {/* 5 Mode Cards */}
+      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
         <button
           type="button"
           onClick={() => {
             setMode("online");
             setOnlineError(null);
           }}
-          className={`flex flex-col items-start gap-1.5 rounded-2xl border p-3 text-left transition ${
+          className={`flex flex-col items-start gap-1.5 rounded-2xl border p-2.5 text-left transition ${
             mode === "online"
               ? "border-amber-400/80 bg-amber-500/12 text-amber-100 shadow-[0_0_24px_rgba(212,162,76,0.14)]"
               : "border-stone-800 bg-black/35 text-stone-300 hover:border-stone-600"
           }`}
         >
           <div className="flex w-full items-center justify-between">
-            <Globe className="h-5 w-5 text-amber-300" />
-            <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-emerald-200 uppercase">
+            <Globe className="h-4 w-4 text-amber-300" />
+            <span className="rounded bg-emerald-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-emerald-200 uppercase">
               Utama
             </span>
           </div>
           <div>
-            <div className="text-xs font-bold sm:text-sm">Multiplayer Online</div>
-            <div className="text-[10.5px] text-stone-400">2–6P · Non-NPC</div>
+            <div className="text-xs font-bold leading-tight">Online</div>
+            <div className="text-[10px] text-stone-400">2–6P · Non-NPC</div>
           </div>
         </button>
 
@@ -329,16 +348,40 @@ export function MainMenu({
             setMode("local");
             setOnlineError(null);
           }}
-          className={`flex flex-col items-start gap-1.5 rounded-2xl border p-3 text-left transition ${
+          className={`flex flex-col items-start gap-1.5 rounded-2xl border p-2.5 text-left transition ${
             mode === "local"
               ? "border-amber-400/80 bg-amber-500/12 text-amber-100 shadow-[0_0_24px_rgba(212,162,76,0.14)]"
               : "border-stone-800 bg-black/35 text-stone-300 hover:border-stone-600"
           }`}
         >
-          <Users className="h-5 w-5 text-amber-300" />
+          <Users className="h-4 w-4 text-amber-300" />
           <div>
-            <div className="text-xs font-bold sm:text-sm">2–6 Player Lokal</div>
-            <div className="text-[10.5px] text-stone-400">Pass & play 1 layar</div>
+            <div className="text-xs font-bold leading-tight">Lokal</div>
+            <div className="text-[10px] text-stone-400">2–6P Pass & Play</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setMode("teamers");
+            setOnlineError(null);
+          }}
+          className={`flex flex-col items-start gap-1.5 rounded-2xl border p-2.5 text-left transition ${
+            mode === "teamers"
+              ? "border-amber-400/80 bg-amber-500/12 text-amber-100 shadow-[0_0_24px_rgba(212,162,76,0.14)]"
+              : "border-stone-800 bg-black/35 text-stone-300 hover:border-stone-600"
+          }`}
+        >
+          <div className="flex w-full items-center justify-between">
+            <Swords className="h-4 w-4 text-amber-300" />
+            <span className="rounded bg-fuchsia-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-fuchsia-200 uppercase">
+              Co-op
+            </span>
+          </div>
+          <div>
+            <div className="text-xs font-bold leading-tight">Teamers</div>
+            <div className="text-[10px] text-stone-400">2–6P vs Dealer</div>
           </div>
         </button>
 
@@ -348,21 +391,21 @@ export function MainMenu({
             setMode("dealer");
             setOnlineError(null);
           }}
-          className={`flex flex-col items-start gap-1.5 rounded-2xl border p-3 text-left transition ${
+          className={`flex flex-col items-start gap-1.5 rounded-2xl border p-2.5 text-left transition ${
             mode === "dealer"
               ? "border-amber-400/80 bg-amber-500/12 text-amber-100 shadow-[0_0_24px_rgba(212,162,76,0.14)]"
               : "border-stone-800 bg-black/35 text-stone-300 hover:border-stone-600"
           }`}
         >
           <div className="flex w-full items-center justify-between">
-            <Bot className="h-5 w-5 text-amber-300" />
-            <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-sky-200 uppercase">
-              Latihan
+            <Bot className="h-4 w-4 text-amber-300" />
+            <span className="rounded bg-sky-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-sky-200 uppercase">
+              Solo
             </span>
           </div>
           <div>
-            <div className="text-xs font-bold sm:text-sm">Vs Dealer</div>
-            <div className="text-[10.5px] text-stone-400">Latihan solo (AI)</div>
+            <div className="text-xs font-bold leading-tight">Vs Dealer</div>
+            <div className="text-[10px] text-stone-400">Latihan solo</div>
           </div>
         </button>
 
@@ -372,16 +415,16 @@ export function MainMenu({
             setMode("tutorial");
             setOnlineError(null);
           }}
-          className={`flex flex-col items-start gap-1.5 rounded-2xl border p-3 text-left transition ${
+          className={`flex flex-col items-start gap-1.5 rounded-2xl border p-2.5 text-left transition ${
             mode === "tutorial"
               ? "border-emerald-400/80 bg-emerald-500/12 text-emerald-100 shadow-[0_0_24px_rgba(52,211,153,0.14)]"
               : "border-stone-800 bg-black/35 text-stone-300 hover:border-stone-600"
           }`}
         >
-          <GraduationCap className="h-5 w-5 text-emerald-300" />
+          <GraduationCap className="h-4 w-4 text-emerald-300" />
           <div>
-            <div className="text-xs font-bold sm:text-sm">Mode Latihan</div>
-            <div className="text-[10.5px] text-stone-400">Panduan interaktif</div>
+            <div className="text-xs font-bold leading-tight">Latihan</div>
+            <div className="text-[10px] text-stone-400">Panduan 5 step</div>
           </div>
         </button>
       </div>
@@ -408,10 +451,10 @@ export function MainMenu({
           </div>
         )}
 
-        {mode === "dealer" && (
+        {(mode === "dealer" || mode === "teamers") && (
           <div>
             <label className="mb-2 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
-              Level Dealer (Latihan Solo)
+              {mode === "teamers" ? "Level Dealer (Lawan Tim)" : "Level Dealer (Latihan Solo)"}
             </label>
             <div className="grid grid-cols-3 gap-2">
               {(["rookie", "sharp", "high_roller"] as Difficulty[]).map((lvl) => (
@@ -635,11 +678,11 @@ export function MainMenu({
           </>
         )}
 
-        {mode === "local" && (
+        {(mode === "local" || mode === "teamers") && (
           <>
             <div>
               <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
-                Jumlah Pemain (2–6)
+                {mode === "teamers" ? "Jumlah Pemain Tim (2–6)" : "Jumlah Pemain (2–6)"}
               </label>
               <div className="grid grid-cols-5 gap-1.5">
                 {PLAYER_COUNTS.map((cnt) => (
@@ -657,16 +700,18 @@ export function MainMenu({
                   </button>
                 ))}
               </div>
-              <p className="mt-1 font-mono text-[10px] text-stone-500">
-                {localCount >= 3
-                  ? "✓ Alat Tuas (skip giliran) aktif untuk 3–6 pemain."
-                  : "Pilih 3–6 pemain untuk mengaktifkan alat Tuas."}
+              <p className="mt-1 font-mono text-[10px] text-stone-400">
+                {mode === "teamers"
+                  ? `Dealer: ${hp} + ${localCount} = ${hp + localCount} HP (+1 alat acak/ronde) · Giliran bergantian tiap pemain ↔ Dealer`
+                  : localCount >= 3
+                    ? "✓ Alat Tuas (skip giliran) aktif untuk 3–6 pemain."
+                    : "Pilih 3–6 pemain untuk mengaktifkan alat Tuas."}
               </p>
             </div>
 
             <div>
               <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
-                Nama Pemain (Opsional)
+                {mode === "teamers" ? "Nama Anggota Tim (Opsional)" : "Nama Pemain (Opsional)"}
               </label>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {Array.from({ length: localCount }, (_, i) => (
@@ -689,11 +734,11 @@ export function MainMenu({
           </>
         )}
 
-        {/* Shared HP selector (3-6 HP) for Dealer, Local, and Online Create */}
+        {/* Shared HP selector (3-6 HP) for Dealer, Teamers, Local, and Online Create */}
         {mode !== "tutorial" && (mode !== "online" || onlineTab === "create") && (
           <div>
             <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
-              HP Awal (3–6 HP)
+              {mode === "teamers" ? "HP Team (3–6 HP Bersama)" : "HP Awal (3–6 HP)"}
             </label>
             <div className="grid grid-cols-4 gap-2">
               {HP_LIST.map((val) => (
@@ -740,9 +785,11 @@ export function MainMenu({
             : "GABUNG ROOM"
           : mode === "tutorial"
             ? "MULAI MODE LATIHAN"
-            : mode === "dealer"
-              ? "LATIHAN VS DEALER"
-              : "MULAI DUEL"}
+            : mode === "teamers"
+              ? "MULAI MODE TEAMERS"
+              : mode === "dealer"
+                ? "LATIHAN VS DEALER"
+                : "MULAI DUEL"}
       </button>
     </div>
   );
