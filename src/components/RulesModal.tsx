@@ -1,6 +1,7 @@
 "use client";
 
-import { X } from "lucide-react";
+import { useState } from "react";
+import { CalendarDays, Sparkles, X } from "lucide-react";
 import { ALL_ITEM_IDS, ITEM_DEFS } from "@/lib/engine";
 import { ITEM_ICON } from "./ItemRack";
 
@@ -9,7 +10,44 @@ interface RulesModalProps {
   onClose: () => void;
 }
 
+interface UpdateEntry {
+  version: string;
+  date: string;
+  tag?: string;
+  items: string[];
+}
+
+const LATEST_UPDATE_DATE = "1 Januari 2027";
+
+const CHANGELOG: UpdateEntry[] = [
+  {
+    version: "v1.6",
+    date: "1 Januari 2027",
+    tag: "Terbaru",
+    items: [
+      "Mode Teamers (Co-op 2–6 Pemain vs Dealer) dengan HP Team bersama (3–6 HP), HP tambahan Dealer (+2 sampai +6 sesuai jumlah pemain), 1 item acak/ronde untuk Dealer, dan giliran bergantian.",
+      "Alat baru: Borgol (peluang muncul 10% per item) — mengunci 1 pemain lain agar melewatkan 1 giliran berikutnya.",
+      "Aturan Pisau dipertegas: 2× DMG tidak bisa ditimpa 2× dan terkunci dengan label AKTIF hingga tembakan selesai.",
+      "Layout mobile zero-scroll (100dvh): semua 8 slot alat, silinder, dan tombol aksi muat 1 layar penuh + drawer Log & Chat.",
+      "Database Neon Postgres terhubung ke Vercel agar room Multiplayer Online stabil lintas perangkat & server.",
+      "Perbaikan 11 bug (link undangan ?room=, giliran saat pemain keluar, nonce intip, SFX online alat, fallback salin LAN, dan update SW).",
+    ],
+  },
+  {
+    version: "v1.5",
+    date: "31 Desember 2026",
+    items: [
+      "Sistem PWA Mobile (manifest, ikon kuningan 192/512/maskable/iOS, Service Worker offline fallback, & banner install) serta deploy HTTPS di Vercel.",
+      "Tur Singkat (pojok kanan atas), Mode Latihan Interaktif 5 langkah, dan Latihan vs Dealer (Mudah / Sedang / Sulit).",
+      "Multiplayer Online Real-Time Non-NPC (2–6 pemain, SSE, daftar room publik, Ready, Kick, Chat, & reconnect otomatis).",
+      "Menu Utama PLAY A GAME, 8 slot alat (4 Kiri · 4 Kanan), aturan Sarung Tangan (tak bisa mengambil Sarung Tangan), & efek suara Web Audio lengkap.",
+    ],
+  },
+];
+
 export function RulesModal({ open, onClose }: RulesModalProps) {
+  const [tab, setTab] = useState<"rules" | "updates">("rules");
+
   if (!open) return null;
 
   return (
@@ -20,8 +58,8 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Cara Bermain"
-        className="brass-card relative max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl p-6 text-stone-200"
+        aria-label="Cara Bermain & Update Terbaru"
+        className="brass-card relative max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl p-5 text-stone-200 sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -34,76 +72,150 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
         </button>
 
         <h2 className="font-display text-xl font-bold tracking-wide text-amber-200">
-          Cara Bermain
+          {tab === "rules" ? "Cara Bermain" : "Update Terbaru"}
         </h2>
         <p className="mt-1 text-xs text-stone-400">
-          Multiplayer Online (Non-NPC 2–6P), Lokal (2–6P), <strong>Teamers Co-op (2–6P vs Dealer)</strong>, Latihan vs Dealer, & Mode Latihan.
+          {tab === "rules"
+            ? "Multiplayer Online (Non-NPC 2–6P), Lokal (2–6P), Teamers Co-op (2–6P vs Dealer), Latihan vs Dealer, & Mode Latihan."
+            : `Catatan pembaruan Gun Roulette · Terakhir diperbarui ${LATEST_UPDATE_DATE}.`}
         </p>
 
-        <ul className="mt-4 space-y-1.5 text-sm text-stone-300">
-          <li>
-            • Di awal tiap ronde, silinder diisi campuran peluru{" "}
-            <span className="font-semibold text-red-300">LIVE</span> dan{" "}
-            <span className="font-semibold text-sky-300">BLANK</span> lalu diacak.
-          </li>
-          <li>
-            • <strong className="text-stone-100">Tembak Lawan:</strong> jika{" "}
-            <span className="text-red-300">LIVE</span>, target kehilangan 1 HP (2 HP jika Pisau aktif).
-          </li>
-          <li>
-            • <strong className="text-stone-100">Uji Diri:</strong> jika{" "}
-            <span className="text-sky-300">BLANK</span>, kamu{" "}
-            <span className="text-amber-200">dapat giliran tambahan</span>! Jika LIVE, kamu kehilangan HP.
-          </li>
-          <li>
-            • Pemain terakhir yang masih memiliki HP memenangkan duel.
-          </li>
-          <li>
-            • Tiap ronde baru, semua pemain aktif mendapat 2 alat acak (maks. 8 slot: 4 sisi kiri & 4 sisi kanan).
-          </li>
-        </ul>
-
-        <h3 className="mt-5 font-mono text-xs uppercase tracking-[0.18em] text-amber-300/80">
-          Daftar Alat ({ALL_ITEM_IDS.length} Item)
-        </h3>
-        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {ALL_ITEM_IDS.map((id) => {
-            const def = ITEM_DEFS[id];
-            const Icon = ITEM_ICON[id];
-            return (
-              <div
-                key={id}
-                className="flex items-start gap-2.5 rounded-xl border border-stone-800 bg-black/35 p-2.5"
-              >
-                <Icon className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-                <div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs font-semibold text-stone-100">
-                      {def.name}
-                    </span>
-                    {id === "handcuffs" && (
-                      <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 font-mono text-[9px] text-indigo-200">
-                        10%
-                      </span>
-                    )}
-                    {def.minPlayers && (
-                      <span className="rounded bg-orange-500/20 px-1.5 py-0.5 font-mono text-[9px] text-orange-300">
-                        {def.minPlayers}–{def.maxPlayers ?? 6} Pemain
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-0.5 text-[11px] leading-snug text-stone-400">
-                    {def.description}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+        {/* Tabs */}
+        <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-xl bg-black/45 p-1">
+          <button
+            type="button"
+            onClick={() => setTab("rules")}
+            className={`rounded-lg py-2 text-xs font-semibold transition ${
+              tab === "rules"
+                ? "bg-amber-500/20 text-amber-200"
+                : "text-stone-400 hover:text-stone-200"
+            }`}
+          >
+            Aturan & {ALL_ITEM_IDS.length} Alat
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("updates")}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+              tab === "updates"
+                ? "bg-amber-500/20 text-amber-200"
+                : "text-stone-400 hover:text-stone-200"
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+            <span>Update Terbaru</span>
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+          </button>
         </div>
 
-        <p className="mt-4 text-center font-mono text-[10px] uppercase tracking-widest text-stone-500">
-          Pintasan: A = Tembak Target · S = Uji Diri · M = Suara · R = Ulang
-        </p>
+        {tab === "rules" ? (
+          <>
+            <ul className="mt-4 space-y-1.5 text-sm text-stone-300">
+              <li>
+                • Di awal tiap ronde, silinder diisi campuran peluru{" "}
+                <span className="font-semibold text-red-300">LIVE</span> dan{" "}
+                <span className="font-semibold text-sky-300">BLANK</span> lalu diacak.
+              </li>
+              <li>
+                • <strong className="text-stone-100">Tembak Lawan:</strong> jika{" "}
+                <span className="text-red-300">LIVE</span>, target kehilangan 1 HP (2 HP jika Pisau aktif).
+              </li>
+              <li>
+                • <strong className="text-stone-100">Uji Diri:</strong> jika{" "}
+                <span className="text-sky-300">BLANK</span>, kamu{" "}
+                <span className="text-amber-200">dapat giliran tambahan</span>! Jika LIVE, kamu kehilangan HP.
+              </li>
+              <li>
+                • Pemain/tim terakhir yang masih memiliki HP memenangkan duel.
+              </li>
+              <li>
+                • Tiap ronde baru, semua pemain aktif mendapat 2 alat acak (maks. 8 slot: 4 sisi kiri & 4 sisi kanan).
+              </li>
+            </ul>
+
+            <h3 className="mt-5 font-mono text-xs uppercase tracking-[0.18em] text-amber-300/80">
+              Daftar Alat ({ALL_ITEM_IDS.length} Item)
+            </h3>
+            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {ALL_ITEM_IDS.map((id) => {
+                const def = ITEM_DEFS[id];
+                const Icon = ITEM_ICON[id];
+                return (
+                  <div
+                    key={id}
+                    className="flex items-start gap-2.5 rounded-xl border border-stone-800 bg-black/35 p-2.5"
+                  >
+                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs font-semibold text-stone-100">
+                          {def.name}
+                        </span>
+                        {id === "handcuffs" && (
+                          <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 font-mono text-[9px] text-indigo-200">
+                            10%
+                          </span>
+                        )}
+                        {def.minPlayers && (
+                          <span className="rounded bg-orange-500/20 px-1.5 py-0.5 font-mono text-[9px] text-orange-300">
+                            {def.minPlayers}–{def.maxPlayers ?? 6} Pemain
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-[11px] leading-snug text-stone-400">
+                        {def.description}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <p className="mt-4 text-center font-mono text-[10px] uppercase tracking-widest text-stone-500">
+              Pintasan: A = Tembak Target · S = Uji Diri · M = Suara · R = Ulang
+            </p>
+          </>
+        ) : (
+          <div className="mt-4 space-y-3">
+            {CHANGELOG.map((entry) => (
+              <section
+                key={entry.version}
+                className="rounded-2xl border border-stone-800/90 bg-black/40 p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-200">
+                      {entry.version}
+                    </span>
+                    {entry.tag && (
+                      <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-emerald-300">
+                        {entry.tag}
+                      </span>
+                    )}
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-stone-400">
+                    <CalendarDays className="h-3.5 w-3.5 text-amber-300/80" />
+                    {entry.date}
+                  </span>
+                </div>
+
+                <ul className="mt-3 space-y-1.5 text-xs leading-relaxed text-stone-300">
+                  {entry.items.map((item, idx) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400/80" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-4 flex items-center justify-center gap-1.5 border-t border-stone-800/80 pt-3 font-mono text-[10px] tracking-wider text-stone-500">
+          <CalendarDays className="h-3 w-3 text-amber-300/70" />
+          <span>Update Terbaru: {LATEST_UPDATE_DATE}</span>
+        </div>
       </div>
     </div>
   );
