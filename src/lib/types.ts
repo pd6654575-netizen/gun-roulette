@@ -11,7 +11,8 @@ export type ItemId =
   | "medicine"
   | "lever"
   | "pocket_watch"
-  | "walkie_talkie";
+  | "walkie_talkie"
+  | "handcuffs";
 
 export interface ItemDef {
   id: ItemId;
@@ -103,6 +104,7 @@ export interface RoomSoundEvent {
     | "lever"
     | "gloves"
     | "walkie_talkie"
+    | "handcuffs"
     | "spin";
   nonce: number;
 }

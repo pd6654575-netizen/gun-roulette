@@ -5,6 +5,7 @@ import {
   CupSoda,
   GitBranch,
   Hand,
+  Lock,
   Pill,
   Radio,
   Search,
@@ -36,6 +37,7 @@ export const ITEM_ICON: Record<
   lever: GitBranch,
   pocket_watch: Clock,
   walkie_talkie: Radio,
+  handcuffs: Lock,
 };
 
 export const ITEM_ACCENT: Record<ItemId, string> = {
@@ -47,6 +49,7 @@ export const ITEM_ACCENT: Record<ItemId, string> = {
   lever: "text-orange-300 border-orange-500/35 hover:border-orange-400/75",
   pocket_watch: "text-sky-300 border-sky-500/35 hover:border-sky-400/75",
   walkie_talkie: "text-lime-300 border-lime-500/35 hover:border-lime-400/75",
+  handcuffs: "text-indigo-300 border-indigo-400/45 hover:border-indigo-300/85",
 };
 
 export function ItemRack({
@@ -86,7 +89,7 @@ export function ItemRack({
       <button
         key={`${item}-${globalIdx}`}
         type="button"
-        data-sfx={item === "gloves" ? undefined : "custom"}
+        data-sfx={item === "gloves" || item === "handcuffs" ? undefined : "custom"}
         disabled={disabled}
         onClick={() => onUseItem(item)}
         title={

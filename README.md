@@ -25,7 +25,7 @@ Game duel probabilitas silinder revolver bergaya **tabletop arcade** untuk **2â€
 
 > **Backend Online:** Penyimpanan room multiplayer online terhubung ke **Neon Lakebase Postgres** (`DATABASE_URL` pooled) dengan transaksi `SELECT ... FOR UPDATE`, sinkronisasi SSE + pemeriksaan versi lintas instance Vercel. Jika `DATABASE_URL` tidak diisi, aplikasi otomatis memakai *in-memory fallback* untuk development offline. Skema SQL tersimpan di `sql/001_game_rooms.sql`.
 
-## Daftar Alat (8 Item)
+## Daftar Alat (9 Item)
 
 | Alat | Efek |
 | --- | --- |
@@ -37,6 +37,7 @@ Game duel probabilitas silinder revolver bergaya **tabletop arcade** untuk **2â€
 | **Tuas** | Skip giliran pemain selanjutnya *(aktif saat 3â€“6 pemain)* |
 | **Jam Saku** | Mengacak ulang isi peluru yang masih tersisa |
 | **Walkie Talkie** | Mengetahui 1 isi peluru secara acak beserta urutan slotnya |
+| **Borgol** | Mengunci 1 pemain lain sehingga melewatkan 1 giliran berikutnya *(peluang muncul 10% per item)* |
 
 ## Pintasan Keyboard
 

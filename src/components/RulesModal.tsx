@@ -64,7 +64,7 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
         </ul>
 
         <h3 className="mt-5 font-mono text-xs uppercase tracking-[0.18em] text-amber-300/80">
-          Daftar Alat (8 Item)
+          Daftar Alat ({ALL_ITEM_IDS.length} Item)
         </h3>
         <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {ALL_ITEM_IDS.map((id) => {
@@ -81,6 +81,11 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
                     <span className="text-xs font-semibold text-stone-100">
                       {def.name}
                     </span>
+                    {id === "handcuffs" && (
+                      <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 font-mono text-[9px] text-indigo-200">
+                        10%
+                      </span>
+                    )}
                     {def.minPlayers && (
                       <span className="rounded bg-orange-500/20 px-1.5 py-0.5 font-mono text-[9px] text-orange-300">
                         {def.minPlayers}–{def.maxPlayers ?? 6} Pemain

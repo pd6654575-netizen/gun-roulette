@@ -34,6 +34,7 @@ import {
   decideDealerAction,
   generateRoundCylinder,
   getAlivePlayerIds,
+  getHandcuffablePlayers,
   getNextAlivePlayerId,
   getRemainingCounts,
   getStealablePlayers,
@@ -58,6 +59,7 @@ import type {
   ShotVisual,
   WalkieIntel,
 } from "@/lib/types";
+import { HandcuffModal } from "./HandcuffModal";
 import { ITEM_ICON, ItemRack } from "./ItemRack";
 import { MainMenu } from "./MainMenu";
 import { QuickTourModal } from "./QuickTourModal";
@@ -214,6 +216,7 @@ export function GunRouletteGame() {
   // Shared UI
   const [selectedTargetId, setSelectedTargetId] = useState<number | null>(null);
   const [stealModalOpen, setStealModalOpen] = useState<boolean>(false);
+  const [handcuffModalOpen, setHandcuffModalOpen] = useState<boolean>(false);
   const [privatePeekModal, setPrivatePeekModal] = useState<{
     playerName: string;
     title: string;
@@ -387,6 +390,7 @@ export function GunRouletteGame() {
         else if (kind === "lever") sound.lever();
         else if (kind === "gloves") sound.steal();
         else if (kind === "walkie_talkie") sound.walkie();
+        else if (kind === "handcuffs") sound.handcuff();
         else if (kind === "spin" && !snap.isSpinning) sound.spin();
       }
 
@@ -715,6 +719,7 @@ export function GunRouletteGame() {
     setDealerKnownShell(null);
     setPrivatePeekModal(null);
     setStealModalOpen(false);
+    setHandcuffModalOpen(false);
     setMobileDrawer(null);
     setUnreadChat(0);
     setShotVisual(null);
@@ -921,7 +926,12 @@ export function GunRouletteGame() {
     : viewPhase === "playing" && !activeObj.isDealer;
 
   const humanCanAct =
-    isMyTurn && !privatePeekModal && !stealModalOpen && !tutorialDone && !actionBusy;
+    isMyTurn &&
+    !privatePeekModal &&
+    !stealModalOpen &&
+    !handcuffModalOpen &&
+    !tutorialDone &&
+    !actionBusy;
 
   // Local Pass & Play turn resolution
   const finishLocalTurn = useCallback(
@@ -1324,6 +1334,28 @@ export function GunRouletteGame() {
           });
           addLog(round, actor.name, "Menyadap 1 isi peluru acak secara rahasia.", "item");
         }
+      } else if (item === "handcuffs") {
+        const victim = stealTarget
+          ? nextPlayers.find(
+              (p) =>
+                p.id === stealTarget.targetPlayerId &&
+                p.id !== actorId &&
+                p.hp > 0 &&
+                !p.eliminated &&
+                !p.skipped
+            )
+          : getHandcuffablePlayers(nextPlayers, actorId)[0];
+        if (!victim) return;
+        victim.skipped = true;
+        sound.handcuff();
+        setPlayers(nextPlayers);
+        triggerCallout(`${victim.name} DIBORGOL!`, "warn");
+        addLog(
+          round,
+          actor.name,
+          `Memborgol ${victim.name} (lewat 1 giliran).`,
+          "warn"
+        );
       }
     },
     [
@@ -1364,6 +1396,29 @@ export function GunRouletteGame() {
         setStealModalOpen(true);
         return;
       }
+      if (item === "handcuffs") {
+        const targets = getHandcuffablePlayers(viewPlayers, bottomPlayer.id);
+        if (targets.length === 0) return;
+        if (targets.length === 1) {
+          if (isOnline) {
+            void postOnline("action", {
+              action: {
+                type: "use_item",
+                item: "handcuffs",
+                targetPlayerId: targets[0].id,
+              },
+            });
+          } else {
+            executeLocalItem("handcuffs", {
+              targetPlayerId: targets[0].id,
+              itemIndex: 0,
+            });
+          }
+          return;
+        }
+        setHandcuffModalOpen(true);
+        return;
+      }
       if (isOnline) {
         // SFX plays from server snapshot's lastEvent so sender and opponents stay synced without double-audio
         void postOnline("action", { action: { type: "use_item", item } });
@@ -1371,7 +1426,21 @@ export function GunRouletteGame() {
         executeLocalItem(item);
       }
     },
-    [executeLocalItem, isOnline, postOnline, viewOvercharge]
+    [bottomPlayer.id, executeLocalItem, isOnline, postOnline, viewOvercharge, viewPlayers]
+  );
+
+  const handleHandcuffPick = useCallback(
+    (targetPlayerId: number) => {
+      setHandcuffModalOpen(false);
+      if (isOnline) {
+        void postOnline("action", {
+          action: { type: "use_item", item: "handcuffs", targetPlayerId },
+        });
+      } else {
+        executeLocalItem("handcuffs", { targetPlayerId, itemIndex: 0 });
+      }
+    },
+    [executeLocalItem, isOnline, postOnline]
   );
 
   const handleStealPick = useCallback(
@@ -1458,10 +1527,10 @@ export function GunRouletteGame() {
       if (decision.type === "item") {
         executeLocalItem(
           decision.item,
-          decision.targetPlayerId !== undefined && decision.itemIndex !== undefined
+          decision.targetPlayerId !== undefined
             ? {
                 targetPlayerId: decision.targetPlayerId,
-                itemIndex: decision.itemIndex,
+                itemIndex: decision.itemIndex ?? 0,
               }
             : undefined
         );
@@ -1511,6 +1580,7 @@ export function GunRouletteGame() {
         setRulesOpen(false);
         setPrivatePeekModal(null);
         setStealModalOpen(false);
+        setHandcuffModalOpen(false);
         setMobileDrawer(null);
         return;
       }
@@ -1563,13 +1633,17 @@ export function GunRouletteGame() {
             : `GILIRAN ${activeObj.name.toUpperCase()}`;
 
   const stealableTargets = getStealablePlayers(viewPlayers, bottomPlayer.id);
+  const handcuffableTargets = getHandcuffablePlayers(viewPlayers, bottomPlayer.id);
 
-  // Auto-close steal modal if targets become empty (e.g., victim spent item or left)
+  // Auto-close modals if targets become empty
   useEffect(() => {
     if (stealModalOpen && stealableTargets.length === 0) {
       setStealModalOpen(false);
     }
-  }, [stealModalOpen, stealableTargets.length]);
+    if (handcuffModalOpen && handcuffableTargets.length === 0) {
+      setHandcuffModalOpen(false);
+    }
+  }, [handcuffModalOpen, handcuffableTargets.length, stealModalOpen, stealableTargets.length]);
 
   const handleCopy = async (kind: "code" | "link") => {
     if (!onlineRoom) return;
@@ -2566,6 +2640,14 @@ export function GunRouletteGame() {
         targets={stealableTargets}
         onPick={handleStealPick}
         onClose={() => setStealModalOpen(false)}
+      />
+
+      {/* Handcuff Target Modal (Borgol) */}
+      <HandcuffModal
+        open={handcuffModalOpen}
+        targets={handcuffableTargets}
+        onPick={handleHandcuffPick}
+        onClose={() => setHandcuffModalOpen(false)}
       />
 
       {/* Private Peek Modal for Local Pass & Play */}

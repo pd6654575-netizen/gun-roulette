@@ -210,6 +210,14 @@ class SoundEngine {
     this.playTone(180, 90, 0.12, "square", 0.09, 0.1);
   }
 
+  /** Metallic ratchet double-click when locking a player with Borgol */
+  public handcuff() {
+    this.playTone(1620, 920, 0.045, "square", 0.07, 0);
+    this.playNoise(0.03, 3800, 0.07, 0.005, "bandpass", 2.2);
+    this.playTone(1880, 1080, 0.05, "square", 0.075, 0.075);
+    this.playTone(720, 460, 0.09, "triangle", 0.08, 0.12);
+  }
+
   public win() {
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((n, i) => {

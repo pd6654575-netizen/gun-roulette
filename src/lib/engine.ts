@@ -70,7 +70,16 @@ export const ITEM_DEFS: Record<ItemId, ItemDef> = {
     description:
       "Mengetahui 1 isi peluru secara acak beserta urutan slotnya.",
   },
+  handcuffs: {
+    id: "handcuffs",
+    name: "Borgol",
+    shortLabel: "Kunci",
+    description:
+      "Mengunci 1 pemain lain sehingga melewatkan 1 giliran berikutnya (peluang muncul 10% per item).",
+  },
 };
+
+export const HANDCUFFS_DROP_CHANCE = 0.1;
 
 export const ALL_ITEM_IDS: ItemId[] = [
   "knife",
@@ -81,6 +90,7 @@ export const ALL_ITEM_IDS: ItemId[] = [
   "lever",
   "pocket_watch",
   "walkie_talkie",
+  "handcuffs",
 ];
 
 export function getAvailableItemPool(playerCount: number): ItemId[] {
@@ -185,11 +195,17 @@ export function dealItems(
   playerCount: number,
   count = 2
 ): ItemId[] {
-  const pool = getAvailableItemPool(playerCount);
+  const pool = getAvailableItemPool(playerCount).filter(
+    (id) => id !== "handcuffs"
+  );
   const next = [...existing];
   for (let i = 0; i < count; i++) {
     if (next.length >= MAX_ITEMS) break;
-    const item = pool[Math.floor(Math.random() * pool.length)];
+    // Borgol has an exact 10% drop rate per item dealt
+    const item =
+      Math.random() < HANDCUFFS_DROP_CHANCE
+        ? "handcuffs"
+        : pool[Math.floor(Math.random() * pool.length)];
     next.push(item);
   }
   return next;
@@ -312,6 +328,15 @@ export function getStealablePlayers(
   );
 }
 
+export function getHandcuffablePlayers(
+  players: PlayerState[],
+  actorId: number
+): PlayerState[] {
+  return players.filter(
+    (p) => p.id !== actorId && p.hp > 0 && !p.eliminated && !p.skipped
+  );
+}
+
 export function isItemDisabledForPlayer(params: {
   item: ItemId;
   actor: PlayerState;
@@ -325,6 +350,7 @@ export function isItemDisabledForPlayer(params: {
   if (item === "pocket_watch") return remainingTotal < 2;
   if (item === "walkie_talkie") return remainingTotal < 1;
   if (item === "gloves") return getStealablePlayers(players, actor.id).length === 0;
+  if (item === "handcuffs") return getHandcuffablePlayers(players, actor.id).length === 0;
   if (item === "lever") {
     const aliveIds = getAlivePlayerIds(players);
     if (players.length < 3 || aliveIds.length < 3) return true;
@@ -397,6 +423,14 @@ export function decideDealerAction(params: {
     return { type: "shoot", target: "self" };
   }
 
+  if (has("handcuffs") && !rival.skipped) {
+    const chance =
+      difficulty === "high_roller" ? 0.85 : difficulty === "sharp" ? 0.7 : 0.45;
+    if (liveChance >= 0.35 && Math.random() < chance) {
+      return { type: "item", item: "handcuffs", targetPlayerId: rival.id };
+    }
+  }
+
   // Steal non-gloves item with Sarung Tangan
   if (
     has("gloves") &&
@@ -404,6 +438,7 @@ export function decideDealerAction(params: {
     difficulty !== "rookie"
   ) {
     const priority: ItemId[] = [
+      "handcuffs",
       "magnifier",
       "knife",
       "medicine",

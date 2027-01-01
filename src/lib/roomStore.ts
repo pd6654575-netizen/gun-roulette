@@ -1286,6 +1286,34 @@ export async function performRoomAction(
           "item"
         );
       }
+    } else if (item === "handcuffs") {
+      const victim = room.players.find(
+        (p) =>
+          p.id === action.targetPlayerId &&
+          p.id !== actor.id &&
+          p.hp > 0 &&
+          !p.eliminated &&
+          !p.skipped
+      );
+      if (!victim) {
+        actor.items.splice(idxInHand, 0, item);
+        actor.stats.itemsUsed -= 1;
+        return {
+          result: {
+            error: "Pilih pemain lain yang belum diborgol.",
+            status: 400 as const,
+          },
+        };
+      }
+      victim.skipped = true;
+      setSoundEvent(room, "handcuffs");
+      setCallout(room, `${victim.name} DIBORGOL!`, "warn");
+      pushLog(
+        room,
+        actor.name,
+        `Memborgol ${victim.name} (lewat 1 giliran).`,
+        "warn"
+      );
     }
 
     room.updatedAt = Date.now();
