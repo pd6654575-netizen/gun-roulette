@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createRoom, listPublicRooms } from "@/lib/roomStore";
+import type { Difficulty, OnlineRoomMode } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -20,12 +21,24 @@ export async function POST(req: NextRequest) {
       maxPlayers?: number;
       maxHp?: number;
       isPublic?: boolean;
+      roomMode?: OnlineRoomMode;
+      difficulty?: Difficulty;
     };
+    const roomMode: OnlineRoomMode =
+      body.roomMode === "teamers" ? "teamers" : "pvp";
+    const difficulty: Difficulty =
+      body.difficulty === "rookie" ||
+      body.difficulty === "sharp" ||
+      body.difficulty === "high_roller"
+        ? body.difficulty
+        : "sharp";
     const result = await createRoom({
       hostName: body.hostName ?? "Host",
       maxPlayers: Number(body.maxPlayers ?? 4),
       maxHp: Number(body.maxHp ?? 4),
       isPublic: body.isPublic !== false,
+      roomMode,
+      difficulty,
     });
     return NextResponse.json(result, { status: 201 });
   } catch (err) {

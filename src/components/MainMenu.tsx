@@ -17,7 +17,7 @@ import {
   Users,
 } from "lucide-react";
 import { sound } from "@/lib/sound";
-import type { Difficulty, GameMode, PublicRoomListing } from "@/lib/types";
+import type { Difficulty, GameMode, OnlineRoomMode, PublicRoomListing } from "@/lib/types";
 
 export interface MainMenuProps {
   initialRoomCode?: string;
@@ -39,6 +39,8 @@ export interface MainMenuProps {
     maxPlayers: number;
     maxHp: number;
     isPublic: boolean;
+    roomMode: OnlineRoomMode;
+    difficulty: Difficulty;
   }) => Promise<string | null>;
   onJoinOnline: (config: {
     code: string;
@@ -79,6 +81,7 @@ export function MainMenu({
 
   // Online options
   const [onlineTab, setOnlineTab] = useState<"create" | "join">("join");
+  const [onlineRoomMode, setOnlineRoomMode] = useState<OnlineRoomMode>("pvp");
   const [onlineName, setOnlineName] = useState<string>("");
   const [onlineMaxPlayers, setOnlineMaxPlayers] = useState<number>(4);
   const [isPublic, setIsPublic] = useState<boolean>(true);
@@ -226,6 +229,8 @@ export function MainMenu({
         maxPlayers: onlineMaxPlayers,
         maxHp: hp,
         isPublic,
+        roomMode: onlineRoomMode,
+        difficulty: dealerLevel,
       });
       if (err) setOnlineError(err);
     } finally {
@@ -338,7 +343,7 @@ export function MainMenu({
           </div>
           <div>
             <div className="text-xs font-bold leading-tight">Online</div>
-            <div className="text-[10px] text-stone-400">2–6P · Non-NPC</div>
+            <div className="text-[10px] text-stone-400">PvP & Teamers</div>
           </div>
         </button>
 
@@ -381,7 +386,7 @@ export function MainMenu({
           </div>
           <div>
             <div className="text-xs font-bold leading-tight">Teamers</div>
-            <div className="text-[10px] text-stone-400">2–6P vs Dealer</div>
+            <div className="text-[10px] text-stone-400">Lokal vs Dealer</div>
           </div>
         </button>
 
@@ -580,17 +585,30 @@ export function MainMenu({
                           className="flex items-center justify-between gap-2 rounded-xl border border-stone-800 bg-stone-950/70 px-3 py-2"
                         >
                           <div className="min-w-0">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-mono text-xs font-bold tracking-wider text-amber-200">
                                 {r.code}
+                              </span>
+                              <span
+                                className={`rounded px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase ${
+                                  r.roomMode === "teamers"
+                                    ? "bg-fuchsia-500/20 text-fuchsia-200"
+                                    : "bg-emerald-500/15 text-emerald-200"
+                                }`}
+                              >
+                                {r.roomMode === "teamers"
+                                  ? `Teamers · ${DEALER_LEVELS[r.difficulty ?? "sharp"].label}`
+                                  : "PvP"}
                               </span>
                               <span className="truncate text-xs text-stone-200">
                                 {r.hostName}
                               </span>
                             </div>
                             <div className="font-mono text-[10px] text-stone-400">
-                              {r.playerCount}/{r.maxPlayers} Pemain · {r.maxHp} HP
-                              {r.maxPlayers >= 3 ? " · +Tuas" : ""}
+                              {r.playerCount}/{r.maxPlayers} Pemain ·{" "}
+                              {r.roomMode === "teamers"
+                                ? `${r.maxHp} HP Team · Dealer +${r.maxPlayers} HP`
+                                : `${r.maxHp} HP${r.maxPlayers >= 3 ? " · +Tuas" : ""}`}
                             </div>
                           </div>
                           <button
@@ -611,7 +629,80 @@ export function MainMenu({
               <div className="space-y-3.5">
                 <div>
                   <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
-                    Maksimal Pemain (2–6)
+                    Format Room Online (Non-NPC Tim)
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setOnlineRoomMode("pvp")}
+                      className={`flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2 text-left transition ${
+                        onlineRoomMode === "pvp"
+                          ? "border-amber-400/75 bg-amber-500/12 text-amber-100"
+                          : "border-stone-800 bg-black/35 text-stone-400 hover:border-stone-600"
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 text-xs font-bold">
+                        <Globe className="h-3.5 w-3.5 text-amber-300" />
+                        PvP Duel
+                      </span>
+                      <span className="text-[10px] opacity-80">
+                        2–6P saling berduel
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOnlineRoomMode("teamers")}
+                      className={`flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2 text-left transition ${
+                        onlineRoomMode === "teamers"
+                          ? "border-fuchsia-400/75 bg-fuchsia-500/12 text-fuchsia-100"
+                          : "border-stone-800 bg-black/35 text-stone-400 hover:border-stone-600"
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 text-xs font-bold">
+                        <Swords className="h-3.5 w-3.5 text-fuchsia-300" />
+                        Teamers Co-op
+                      </span>
+                      <span className="text-[10px] opacity-80">
+                        2–6P asli vs Dealer
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {onlineRoomMode === "teamers" && (
+                  <div>
+                    <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
+                      Level Dealer (Lawan Tim)
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(["rookie", "sharp", "high_roller"] as Difficulty[]).map((lvl) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => setDealerLevel(lvl)}
+                          className={`rounded-xl border px-3 py-2 text-center transition ${
+                            dealerLevel === lvl
+                              ? "border-fuchsia-400/75 bg-fuchsia-500/12 text-fuchsia-100"
+                              : "border-stone-800 bg-black/35 text-stone-400 hover:border-stone-600 hover:text-stone-200"
+                          }`}
+                        >
+                          <div className="text-xs font-semibold">
+                            {DEALER_LEVELS[lvl].label}
+                          </div>
+                          <div className="mt-0.5 text-[10px] opacity-75">
+                            {DEALER_LEVELS[lvl].desc}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
+                    {onlineRoomMode === "teamers"
+                      ? "Maksimal Pemain Tim (2–6)"
+                      : "Maksimal Pemain (2–6)"}
                   </label>
                   <div className="grid grid-cols-5 gap-1.5">
                     {PLAYER_COUNTS.map((cnt) => (
@@ -630,9 +721,11 @@ export function MainMenu({
                     ))}
                   </div>
                   <p className="mt-1 font-mono text-[10px] text-stone-500">
-                    {onlineMaxPlayers >= 3
-                      ? "✓ Alat Tuas (skip giliran) aktif untuk 3–6 pemain."
-                      : "Pilih 3–6 pemain untuk mengaktifkan alat Tuas."}
+                    {onlineRoomMode === "teamers"
+                      ? `Dealer: ${hp} + ${onlineMaxPlayers} = ${hp + onlineMaxPlayers} HP (+1 alat acak/ronde) · Tanpa NPC di tim.`
+                      : onlineMaxPlayers >= 3
+                        ? "✓ Alat Tuas (skip giliran) aktif untuk 3–6 pemain."
+                        : "Pilih 3–6 pemain untuk mengaktifkan alat Tuas."}
                   </p>
                 </div>
 
@@ -738,7 +831,9 @@ export function MainMenu({
         {mode !== "tutorial" && (mode !== "online" || onlineTab === "create") && (
           <div>
             <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
-              {mode === "teamers" ? "HP Team (3–6 HP Bersama)" : "HP Awal (3–6 HP)"}
+              {mode === "teamers" || (mode === "online" && onlineTab === "create" && onlineRoomMode === "teamers")
+                ? "HP Team (3–6 HP Bersama)"
+                : "HP Awal (3–6 HP)"}
             </label>
             <div className="grid grid-cols-4 gap-2">
               {HP_LIST.map((val) => (
@@ -781,7 +876,9 @@ export function MainMenu({
         )}
         {mode === "online"
           ? onlineTab === "create"
-            ? "BUAT ROOM"
+            ? onlineRoomMode === "teamers"
+              ? "BUAT ROOM TEAMERS"
+              : "BUAT ROOM"
             : "GABUNG ROOM"
           : mode === "tutorial"
             ? "MULAI MODE LATIHAN"

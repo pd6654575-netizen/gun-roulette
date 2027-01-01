@@ -53,6 +53,7 @@ import type {
   GamePhase,
   ItemId,
   LogEntry,
+  OnlineRoomMode,
   OnlineRoomSnapshot,
   PlayerState,
   Shell,
@@ -801,6 +802,8 @@ export function GunRouletteGame() {
       maxPlayers: number;
       maxHp: number;
       isPublic: boolean;
+      roomMode: OnlineRoomMode;
+      difficulty: Difficulty;
     }): Promise<string | null> => {
       try {
         const res = await fetch("/api/rooms", {
@@ -931,6 +934,9 @@ export function GunRouletteGame() {
 
   // Unified view values
   const isOnline = mode === "online" && onlineRoom !== null;
+  const isTeamersActive = isOnline
+    ? onlineRoom.roomMode === "teamers"
+    : mode === "teamers";
   const viewPhase: GamePhase = isOnline ? onlineRoom.phase : phase;
   const viewRound = isOnline ? onlineRoom.round : round;
   const viewPlayers = isOnline ? onlineRoom.players : players;
@@ -968,19 +974,19 @@ export function GunRouletteGame() {
     viewPlayers.find((p) => p.id === bottomPlayerId) ?? viewPlayers[0];
   const activeObj =
     viewPlayers.find((p) => p.id === viewActiveId) ?? viewPlayers[0];
-  const topPlayers =
-    mode === "teamers"
-      ? viewPlayers.filter((p) => p.isDealer)
-      : viewPlayers.filter((p) => p.id !== bottomPlayer.id);
-  const teamMembers = mode === "teamers" ? viewPlayers.filter((p) => !p.isDealer) : [];
-  const aliveRivalsOfActive =
-    mode === "teamers"
-      ? activeObj.isDealer
-        ? teamMembers
-        : viewPlayers.filter((p) => p.isDealer && p.hp > 0)
-      : viewPlayers.filter(
-          (p) => p.id !== activeObj.id && p.hp > 0 && !p.eliminated
-        );
+  const topPlayers = isTeamersActive
+    ? viewPlayers.filter((p) => p.isDealer)
+    : viewPlayers.filter((p) => p.id !== bottomPlayer.id);
+  const teamMembers = isTeamersActive
+    ? viewPlayers.filter((p) => !p.isDealer)
+    : [];
+  const aliveRivalsOfActive = isTeamersActive
+    ? activeObj.isDealer
+      ? teamMembers
+      : viewPlayers.filter((p) => p.isDealer && p.hp > 0)
+    : viewPlayers.filter(
+        (p) => p.id !== activeObj.id && p.hp > 0 && !p.eliminated
+      );
 
   const effectiveTargetId = useMemo(() => {
     if (
@@ -1573,7 +1579,11 @@ export function GunRouletteGame() {
         return;
       }
       if (item === "handcuffs") {
-        const targets = getHandcuffablePlayers(viewPlayers, bottomPlayer.id);
+        const targets = isTeamersActive
+          ? getHandcuffablePlayers(viewPlayers, bottomPlayer.id).filter(
+              (p) => p.isDealer
+            )
+          : getHandcuffablePlayers(viewPlayers, bottomPlayer.id);
         if (targets.length === 0) return;
         if (targets.length === 1) {
           if (isOnline) {
@@ -1602,7 +1612,15 @@ export function GunRouletteGame() {
         executeLocalItem(item);
       }
     },
-    [bottomPlayer.id, executeLocalItem, isOnline, postOnline, viewOvercharge, viewPlayers]
+    [
+      bottomPlayer.id,
+      executeLocalItem,
+      isOnline,
+      isTeamersActive,
+      postOnline,
+      viewOvercharge,
+      viewPlayers,
+    ]
   );
 
   const handleHandcuffPick = useCallback(
@@ -1814,14 +1832,12 @@ export function GunRouletteGame() {
             ? `${activeObj.name.toUpperCase()} BERPIKIR...`
             : `GILIRAN ${activeObj.name.toUpperCase()}`;
 
-  const stealableTargets =
-    mode === "teamers"
-      ? getStealablePlayers(viewPlayers, bottomPlayer.id).filter((p) => p.isDealer)
-      : getStealablePlayers(viewPlayers, bottomPlayer.id);
-  const handcuffableTargets =
-    mode === "teamers"
-      ? getHandcuffablePlayers(viewPlayers, bottomPlayer.id).filter((p) => p.isDealer)
-      : getHandcuffablePlayers(viewPlayers, bottomPlayer.id);
+  const stealableTargets = isTeamersActive
+    ? getStealablePlayers(viewPlayers, bottomPlayer.id).filter((p) => p.isDealer)
+    : getStealablePlayers(viewPlayers, bottomPlayer.id);
+  const handcuffableTargets = isTeamersActive
+    ? getHandcuffablePlayers(viewPlayers, bottomPlayer.id).filter((p) => p.isDealer)
+    : getHandcuffablePlayers(viewPlayers, bottomPlayer.id);
 
   // Auto-close modals if targets become empty
   useEffect(() => {
@@ -2038,9 +2054,16 @@ export function GunRouletteGame() {
           <div className="grid w-full max-w-3xl grid-cols-1 gap-4 md:grid-cols-[1.15fr_0.85fr]">
             <div className="brass-card rounded-3xl p-6">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-amber-300">
-                  Ruang Tunggu Online
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-amber-300">
+                    Ruang Tunggu Online
+                  </span>
+                  {onlineRoom.roomMode === "teamers" && (
+                    <span className="rounded-full border border-fuchsia-400/40 bg-fuchsia-500/15 px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-fuchsia-200">
+                      Teamers · {DEALER_LABELS[onlineRoom.difficulty ?? "sharp"]}
+                    </span>
+                  )}
+                </div>
                 <span className="inline-flex items-center gap-1 rounded-full border border-stone-700 bg-black/45 px-2.5 py-0.5 font-mono text-[10px] text-stone-300">
                   {onlineRoom.isPublic ? (
                     <>
@@ -2089,8 +2112,11 @@ export function GunRouletteGame() {
 
               <p className="mt-2 font-mono text-[11px] text-stone-400">
                 {onlineRoom.players.length}/{onlineRoom.maxPlayers} Pemain Asli ·{" "}
-                {onlineRoom.maxHp} HP Awal
-                {onlineRoom.maxPlayers >= 3 ? " · +Tuas" : ""}
+                {onlineRoom.roomMode === "teamers"
+                  ? `${onlineRoom.maxHp} HP Team · Dealer ${
+                      onlineRoom.maxHp + Math.max(2, onlineRoom.players.length)
+                    } HP (+1 alat/ronde)`
+                  : `${onlineRoom.maxHp} HP Awal${onlineRoom.maxPlayers >= 3 ? " · +Tuas" : ""}`}
               </p>
 
               {/* Player list */}
@@ -2186,7 +2212,9 @@ export function GunRouletteGame() {
                       ? "Tunggu Pemain..."
                       : !allReady
                         ? "Tunggu Semua Siap"
-                        : "MULAI DUEL"}
+                        : onlineRoom.roomMode === "teamers"
+                          ? "MULAI TEAMERS"
+                          : "MULAI DUEL"}
                   </button>
                 ) : (
                   <button
@@ -2218,10 +2246,24 @@ export function GunRouletteGame() {
                   Tips Main Bareng
                 </div>
                 <p className="mt-1">
-                  Kirim <strong className="text-stone-200">Link Undangan</strong>{" "}
-                  atau kode <strong className="text-amber-200">{onlineRoom.code}</strong>{" "}
-                  ke teman. Saat 3–6 pemain ikut, alat{" "}
-                  <strong className="text-orange-300">Tuas</strong> otomatis aktif.
+                  {onlineRoom.roomMode === "teamers" ? (
+                    <>
+                      Mode <strong className="text-fuchsia-200">Teamers Co-op</strong>:
+                      semua pemain asli berbagi <strong className="text-stone-200">HP Team</strong>{" "}
+                      dan bergiliran melawan{" "}
+                      <strong className="text-amber-200">
+                        Dealer ({DEALER_LABELS[onlineRoom.difficulty ?? "sharp"]})
+                      </strong>
+                      . Tanpa NPC di tim!
+                    </>
+                  ) : (
+                    <>
+                      Kirim <strong className="text-stone-200">Link Undangan</strong>{" "}
+                      atau kode <strong className="text-amber-200">{onlineRoom.code}</strong>{" "}
+                      ke teman. Saat 3–6 pemain ikut, alat{" "}
+                      <strong className="text-orange-300">Tuas</strong> otomatis aktif.
+                    </>
+                  )}
                 </p>
               </div>
             </div>
@@ -2431,7 +2473,7 @@ export function GunRouletteGame() {
             </div>
 
             {/* Teamers Co-op Roster Strip (shared Team HP + alternating turn order) */}
-            {mode === "teamers" && teamMembers.length > 0 && (
+            {isTeamersActive && teamMembers.length > 0 && (
               <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto rounded-xl border border-fuchsia-500/30 bg-fuchsia-950/25 px-2.5 py-1.5">
                 <span className="shrink-0 font-mono text-[10px] font-bold uppercase tracking-wider text-fuchsia-200">
                   HP Team {teamMembers[0].hp}/{teamMembers[0].maxHp}
@@ -2439,16 +2481,30 @@ export function GunRouletteGame() {
                 <span className="text-stone-600">·</span>
                 {teamMembers.map((tm) => {
                   const activeTm = viewActiveId === tm.id;
+                  const isMe = isOnline && tm.id === onlineSession?.playerId;
                   return (
                     <span
                       key={tm.id}
-                      className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
                         activeTm
                           ? "border-amber-400 bg-amber-500/20 text-amber-100"
                           : "border-stone-700 bg-black/40 text-stone-400"
                       }`}
                     >
-                      {tm.name}
+                      <span>
+                        {tm.name}
+                        {isMe ? " (Kamu)" : ""}
+                      </span>
+                      {tm.skipped && (
+                        <span className="text-[8px] text-orange-300 uppercase">
+                          Skip
+                        </span>
+                      )}
+                      {isOnline && (
+                        <span className="text-[9px] opacity-70">
+                          {tm.items.length}📦
+                        </span>
+                      )}
                     </span>
                   );
                 })}
@@ -2660,7 +2716,7 @@ export function GunRouletteGame() {
                     if (tutorialStep === 4) return item !== "medicine";
                     return true;
                   }
-                  if (mode === "teamers") {
+                  if (isTeamersActive) {
                     const dealer = viewPlayers.find((p) => p.isDealer);
                     if (item === "lever" || item === "handcuffs") {
                       return !dealer || dealer.hp <= 0 || dealer.skipped;
@@ -2921,7 +2977,7 @@ export function GunRouletteGame() {
               <Trophy className="h-7 w-7" />
             </div>
             <h2 className="mt-3 font-display text-2xl font-extrabold tracking-wider text-amber-100">
-              {mode === "teamers"
+              {isTeamersActive
                 ? viewPlayers.find((p) => p.id === viewWinnerId)?.isDealer
                   ? "Dealer Menang!"
                   : "Tim Pemain Menang!"

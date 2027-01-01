@@ -1,4 +1,5 @@
 export type GameMode = "online" | "local" | "dealer" | "teamers" | "tutorial";
+export type OnlineRoomMode = "pvp" | "teamers";
 export type Difficulty = "rookie" | "sharp" | "high_roller";
 export type Shell = "live" | "blank";
 export type ChamberState = Shell | "empty";
@@ -93,6 +94,8 @@ export interface PublicRoomListing {
   playerCount: number;
   maxPlayers: number;
   maxHp: number;
+  roomMode: OnlineRoomMode;
+  difficulty?: Difficulty;
   createdAt: number;
 }
 
@@ -113,6 +116,9 @@ export interface RoomSoundEvent {
 export interface OnlineRoomSnapshot {
   code: string;
   status: "waiting" | "playing" | "gameover";
+  roomMode: OnlineRoomMode;
+  difficulty?: Difficulty;
+  teamCursor?: number;
   isPublic: boolean;
   hostPlayerId: number;
   maxPlayers: number;

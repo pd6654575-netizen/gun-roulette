@@ -25,7 +25,8 @@ const CHANGELOG: UpdateEntry[] = [
     date: "1 Januari 2027",
     tag: "Terbaru",
     items: [
-      "Mode Teamers (Co-op 2–6 Pemain vs Dealer) dengan HP Team bersama (3–6 HP), HP tambahan Dealer (+2 sampai +6 sesuai jumlah pemain), 1 item acak/ronde untuk Dealer, dan giliran bergantian.",
+      "Teamers Online kini tersedia di dalam Mode Online (Non-NPC): buat atau gabung room PvP Duel maupun Teamers Co-op (2–6 pemain asli vs Dealer Mudah/Sedang/Sulit) secara real-time.",
+      "Mode Teamers (Lokal & Online) dengan HP Team bersama (3–6 HP), HP tambahan Dealer (+2 sampai +6 sesuai jumlah pemain), 1 item acak/ronde untuk Dealer, dan giliran bergantian.",
       "Alat baru: Borgol (peluang muncul 10% per item) — mengunci 1 pemain lain agar melewatkan 1 giliran berikutnya.",
       "Aturan Pisau dipertegas: 2× DMG tidak bisa ditimpa 2× dan terkunci dengan label AKTIF hingga tembakan selesai.",
       "Layout mobile zero-scroll (100dvh): semua 8 slot alat, silinder, dan tombol aksi muat 1 layar penuh + drawer Log & Chat.",
