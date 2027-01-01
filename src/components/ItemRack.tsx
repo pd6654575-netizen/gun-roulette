@@ -20,6 +20,7 @@ interface ItemRackProps {
   isItemDisabled: (item: ItemId) => boolean;
   compact?: boolean;
   centerContent?: React.ReactNode;
+  mobileHeader?: React.ReactNode;
 }
 
 export const ITEM_ICON: Record<
@@ -54,6 +55,7 @@ export function ItemRack({
   isItemDisabled,
   compact = false,
   centerContent,
+  mobileHeader,
 }: ItemRackProps) {
   const slots = Array.from({ length: MAX_ITEMS }, (_, i) => items[i] ?? null);
   const leftSlots = slots.slice(0, 4);
@@ -64,8 +66,8 @@ export function ItemRack({
       return (
         <div
           key={`empty-item-${globalIdx}`}
-          className={`relative flex items-center justify-center rounded-xl border border-dashed border-stone-800/90 bg-black/25 font-mono text-[10px] uppercase tracking-widest text-stone-700 ${
-            compact ? "h-[40px]" : "h-[54px]"
+          className={`relative flex items-center justify-center rounded-lg border border-dashed border-stone-800/90 bg-black/25 font-mono text-[10px] uppercase tracking-widest text-stone-700 md:rounded-xl ${
+            compact ? "h-[36px] md:h-[40px]" : "h-[38px] md:h-[54px]"
           }`}
         >
           <span className="text-[9px] opacity-60">{globalIdx + 1}</span>
@@ -85,8 +87,8 @@ export function ItemRack({
         disabled={disabled}
         onClick={() => onUseItem(item)}
         title={`${def.name}: ${def.description}`}
-        className={`group flex flex-col items-center justify-center gap-0.5 rounded-xl border bg-gradient-to-b from-stone-900/90 to-black/80 px-1.5 transition duration-150 ${
-          compact ? "h-[40px]" : "h-[54px]"
+        className={`group flex flex-col items-center justify-center gap-0.5 rounded-lg border bg-gradient-to-b from-stone-900/90 to-black/80 px-1 transition duration-150 md:rounded-xl md:px-1.5 ${
+          compact ? "h-[36px] md:h-[40px]" : "h-[38px] md:h-[54px]"
         } ${
           disabled
             ? "cursor-not-allowed border-stone-800 text-stone-600 opacity-45"
@@ -96,15 +98,15 @@ export function ItemRack({
         <Icon
           className={
             compact
-              ? "h-3.5 w-3.5 shrink-0"
-              : "h-4 w-4 shrink-0 transition-transform group-hover:scale-110"
+              ? "h-3 w-3 shrink-0 md:h-3.5 md:w-3.5"
+              : "h-3.5 w-3.5 shrink-0 transition-transform group-hover:scale-110 md:h-4 md:w-4"
           }
         />
-        <span className="w-full truncate text-center text-[10px] font-semibold leading-none tracking-tight text-stone-100 group-disabled:text-stone-500">
+        <span className="w-full truncate text-center text-[9px] font-semibold leading-none tracking-tight text-stone-100 group-disabled:text-stone-500 md:text-[10px]">
           {def.name}
         </span>
         {!compact && (
-          <span className="font-mono text-[8.5px] uppercase tracking-wider opacity-75">
+          <span className="hidden font-mono text-[8.5px] uppercase tracking-wider opacity-75 md:inline">
             {def.shortLabel}
           </span>
         )}
@@ -114,14 +116,42 @@ export function ItemRack({
 
   if (centerContent) {
     return (
-      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-[1fr_minmax(175px,210px)_1fr] md:items-center">
-        {/* Mobile: center player info shown on top */}
-        <div className="order-1 flex flex-col items-center justify-center md:order-2">
+      <div className="flex flex-col gap-1.5 md:grid md:grid-cols-[1fr_minmax(175px,210px)_1fr] md:items-center md:gap-2.5">
+        {/* Compact single-row header on mobile */}
+        {mobileHeader && <div className="md:hidden">{mobileHeader}</div>}
+
+        {/* Desktop: center player info card */}
+        <div
+          className={`${mobileHeader ? "hidden md:flex" : "flex"} flex-col items-center justify-center md:order-2`}
+        >
           {centerContent}
         </div>
 
-        {/* 4 Left Slots */}
-        <div className="order-2 md:order-1">
+        {/* Mobile: 4 left | hairline | 4 right side-by-side so ALL 8 slots fit zero-scroll */}
+        <div className="grid grid-cols-[1fr_auto_1fr] items-stretch gap-1.5 md:hidden">
+          <div>
+            <div className="mb-0.5 flex items-center justify-between px-0.5 font-mono text-[8px] uppercase tracking-[0.14em] text-stone-500">
+              <span>Kiri</span>
+              <span>1–4</span>
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              {leftSlots.map((item, idx) => renderSlot(item, idx))}
+            </div>
+          </div>
+          <div className="mt-3 w-px self-stretch bg-amber-500/15" aria-hidden="true" />
+          <div>
+            <div className="mb-0.5 flex items-center justify-between px-0.5 font-mono text-[8px] uppercase tracking-[0.14em] text-stone-500">
+              <span>Kanan</span>
+              <span>5–8</span>
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              {rightSlots.map((item, idx) => renderSlot(item, idx + 4))}
+            </div>
+          </div>
+        </div>
+
+        {/* Desktop: 4 Left Slots */}
+        <div className="hidden md:order-1 md:block">
           <div className="mb-1 flex items-center justify-between px-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-stone-500">
             <span>Kiri</span>
             <span>1–4</span>
@@ -131,8 +161,8 @@ export function ItemRack({
           </div>
         </div>
 
-        {/* 4 Right Slots */}
-        <div className="order-3 md:order-3">
+        {/* Desktop: 4 Right Slots */}
+        <div className="hidden md:order-3 md:block">
           <div className="mb-1 flex items-center justify-between px-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-stone-500">
             <span>Kanan</span>
             <span>5–8</span>

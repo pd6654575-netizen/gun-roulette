@@ -33,15 +33,15 @@ export function RevolverCylinder({
   return (
     <div className="relative flex flex-col items-center justify-center select-none">
       {/* Top firing pin / hammer indicator */}
-      <div className="relative z-20 -mb-3 flex flex-col items-center">
+      <div className="relative z-20 -mb-2.5 flex flex-col items-center md:-mb-3">
         <div
-          className={`h-2.5 w-2.5 rounded-full transition-colors duration-200 ${
+          className={`h-2 w-2 rounded-full transition-colors duration-200 md:h-2.5 md:w-2.5 ${
             overcharge
               ? "bg-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.95)]"
               : "bg-amber-500/90 shadow-[0_0_10px_rgba(212,162,76,0.6)]"
           }`}
         />
-        <svg width="24" height="18" viewBox="0 0 24 18" className="drop-shadow">
+        <svg width="20" height="14" viewBox="0 0 24 18" className="drop-shadow md:h-[18px] md:w-[24px]">
           <path
             d="M12 17L2 1H22L12 17Z"
             fill={overcharge ? "#fcd34d" : "#d4a24c"}
@@ -52,7 +52,7 @@ export function RevolverCylinder({
       </div>
 
       {/* Burst Ring VFX */}
-      <div className="relative flex h-[270px] w-[270px] items-center justify-center sm:h-[300px] sm:w-[300px]">
+      <div className="cylinder-stage relative flex items-center justify-center">
         {shotVisual && (shotVisual.kind === "live" || shotVisual.kind === "blank") && (
           <div
             key={shotVisual.nonce}
@@ -279,7 +279,7 @@ export function RevolverCylinder({
 
       {/* Subtle status pill below drum */}
       {statusLabel && (
-        <div className="mt-2 rounded-full border border-amber-500/25 bg-black/50 px-3.5 py-1 font-mono text-[11px] tracking-[0.16em] text-amber-200/90 uppercase backdrop-blur">
+        <div className="mt-1 rounded-full border border-amber-500/25 bg-black/50 px-3 py-0.5 font-mono text-[10px] tracking-[0.14em] text-amber-200/90 uppercase backdrop-blur md:mt-2 md:px-3.5 md:py-1 md:text-[11px]">
           {statusLabel}
         </div>
       )}

@@ -14,8 +14,10 @@ import {
   Link2,
   Lock,
   LogOut,
+  MessageSquare,
   Radio,
   RotateCcw,
+  ScrollText,
   Shield,
   Trophy,
   Unlock,
@@ -23,6 +25,7 @@ import {
   UserX,
   Volume2,
   VolumeX,
+  X,
   Zap,
 } from "lucide-react";
 import {
@@ -55,7 +58,7 @@ import type {
   ShotVisual,
   WalkieIntel,
 } from "@/lib/types";
-import { ItemRack } from "./ItemRack";
+import { ITEM_ICON, ItemRack } from "./ItemRack";
 import { MainMenu } from "./MainMenu";
 import { QuickTourModal } from "./QuickTourModal";
 import { RevolverCylinder } from "./RevolverCylinder";
@@ -221,6 +224,8 @@ export function GunRouletteGame() {
   const [showOddsHint, setShowOddsHint] = useState<boolean>(true);
   const [rulesOpen, setRulesOpen] = useState<boolean>(false);
   const [copiedType, setCopiedType] = useState<"code" | "link" | null>(null);
+  const [mobileDrawer, setMobileDrawer] = useState<"log" | "chat" | null>(null);
+  const [unreadChat, setUnreadChat] = useState<number>(0);
 
   // Online multiplayer state
   const [onlineSession, setOnlineSession] = useState<OnlineSession | null>(null);
@@ -401,7 +406,9 @@ export function GunRouletteGame() {
       }
 
       if (snap.chat.length > lastOnlineChatRef.current) {
+        const added = snap.chat.length - lastOnlineChatRef.current;
         lastOnlineChatRef.current = snap.chat.length;
+        setUnreadChat((prev) => prev + added);
       }
 
       setOnlineRoom(snap);
@@ -708,6 +715,8 @@ export function GunRouletteGame() {
     setDealerKnownShell(null);
     setPrivatePeekModal(null);
     setStealModalOpen(false);
+    setMobileDrawer(null);
+    setUnreadChat(0);
     setShotVisual(null);
     setCallout(null);
     if (window.location.search.includes("room=")) {
@@ -1500,6 +1509,7 @@ export function GunRouletteGame() {
         setRulesOpen(false);
         setPrivatePeekModal(null);
         setStealModalOpen(false);
+        setMobileDrawer(null);
         return;
       }
       if (humanCanAct && !rulesOpen && !tourOpen && !inMenu) {
@@ -1610,24 +1620,45 @@ export function GunRouletteGame() {
       onlineRoom.players.every((p) => p.id === onlineRoom.hostPlayerId || p.ready)
   );
 
+  const isInActiveTable =
+    !inMenu && !(isOnline && onlineRoom.status === "waiting");
+
   return (
     <div
-      className={`table-surface felt-grid relative flex min-h-screen flex-col ${
-        shaking ? "animate-shake" : ""
-      }`}
+      className={`table-surface felt-grid relative flex flex-col ${
+        isInActiveTable
+          ? "h-[100dvh] max-h-[100dvh] overflow-hidden md:h-auto md:max-h-none md:min-h-screen md:overflow-visible"
+          : "min-h-screen"
+      } ${shaking ? "animate-shake" : ""}`}
     >
       {/* Top Navbar */}
-      <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 pt-4 pb-2">
+      <header
+        className={`mx-auto flex w-full max-w-5xl shrink-0 items-center justify-between ${
+          isInActiveTable
+            ? "px-3 pt-2 pb-1 md:px-4 md:pt-4 md:pb-2"
+            : "px-4 pt-4 pb-2"
+        }`}
+      >
         <button
           type="button"
           onClick={() => void leaveOnlineAndReturnMenu()}
-          className="group flex items-center gap-2.5 text-left"
+          className="group flex items-center gap-2 text-left md:gap-2.5"
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-300 transition group-hover:border-amber-300/70 group-hover:bg-amber-500/20">
-            <Crosshair className="h-5 w-5" />
+          <div
+            className={`flex items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-300 transition group-hover:border-amber-300/70 group-hover:bg-amber-500/20 ${
+              isInActiveTable ? "h-8 w-8 md:h-9 md:w-9" : "h-9 w-9"
+            }`}
+          >
+            <Crosshair className={isInActiveTable ? "h-4 w-4 md:h-5 md:w-5" : "h-5 w-5"} />
           </div>
           <div>
-            <h1 className="font-display text-base font-bold tracking-[0.14em] text-amber-100 sm:text-lg">
+            <h1
+              className={`font-display font-bold tracking-[0.12em] text-amber-100 ${
+                isInActiveTable
+                  ? "text-sm sm:text-base md:text-lg"
+                  : "text-base sm:text-lg"
+              }`}
+            >
               GUN ROULETTE
             </h1>
             <p className="hidden font-mono text-[10px] tracking-[0.2em] text-amber-300/60 uppercase sm:block">
@@ -1703,7 +1734,13 @@ export function GunRouletteGame() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center px-4 pb-6 pt-2">
+      <main
+        className={`mx-auto flex w-full max-w-5xl flex-1 flex-col items-center ${
+          isInActiveTable
+            ? "min-h-0 justify-start overflow-hidden px-2.5 pb-2 pt-0.5 md:justify-center md:overflow-visible md:px-4 md:pb-6 md:pt-2"
+            : "justify-center px-4 pb-6 pt-2"
+        }`}
+      >
         {inMenu ? (
           <div className="flex w-full flex-col items-center gap-3">
             {onlineError && (
@@ -1925,18 +1962,18 @@ export function GunRouletteGame() {
             </div>
           </div>
         ) : (
-          /* Active Game Table (2-6 Players) */
-          <div className="flex w-full max-w-4xl flex-col gap-3">
+          /* Active Game Table (2-6 Players — zero-scroll 100dvh on mobile) */
+          <div className="flex h-full min-h-0 w-full max-w-4xl flex-col gap-1.5 md:h-auto md:gap-3">
             {/* Interactive Tutorial Coach Banner */}
             {mode === "tutorial" && !tutorialDone && TUTORIAL_STEPS[tutorialStep] && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-400/45 bg-emerald-950/45 px-4 py-2.5 text-left">
-                <div className="flex items-start gap-2.5">
-                  <GraduationCap className="mt-0.5 h-5 w-5 shrink-0 text-emerald-300" />
-                  <div>
-                    <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-300">
+              <div className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-emerald-400/45 bg-emerald-950/45 px-2.5 py-1.5 text-left md:rounded-2xl md:px-4 md:py-2.5">
+                <div className="flex min-w-0 items-start gap-2 md:gap-2.5">
+                  <GraduationCap className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300 md:h-5 md:w-5" />
+                  <div className="min-w-0">
+                    <div className="font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-emerald-300 md:text-[10px]">
                       {TUTORIAL_STEPS[tutorialStep].title}
                     </div>
-                    <p className="mt-0.5 text-xs text-stone-100">
+                    <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-stone-100 md:line-clamp-none md:text-xs">
                       {TUTORIAL_STEPS[tutorialStep].instruction}
                     </p>
                   </div>
@@ -1944,15 +1981,15 @@ export function GunRouletteGame() {
                 <button
                   type="button"
                   onClick={() => void leaveOnlineAndReturnMenu()}
-                  className="shrink-0 rounded-lg border border-stone-700 bg-black/40 px-2.5 py-1 font-mono text-[10px] text-stone-300 transition hover:border-amber-400/50 hover:text-amber-200"
+                  className="shrink-0 rounded-lg border border-stone-700 bg-black/40 px-2 py-1 font-mono text-[10px] text-stone-300 transition hover:border-amber-400/50 hover:text-amber-200 md:px-2.5"
                 >
                   Akhiri
                 </button>
               </div>
             )}
 
-            {/* Shell Counter Tray + Online Room Badge */}
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            {/* Shell Counter Tray + Desktop Online Room Badge */}
+            <div className="flex shrink-0 flex-col gap-1.5 sm:flex-row sm:items-center md:gap-2">
               <div className="flex-1">
                 <ShellTray
                   round={viewRound}
@@ -1962,17 +1999,18 @@ export function GunRouletteGame() {
                   spentShells={viewSpentShells}
                   showOddsHint={showOddsHint}
                   onToggleOddsHint={() => setShowOddsHint((v) => !v)}
+                  roomCode={isOnline ? onlineRoom.code : undefined}
                 />
               </div>
               {isOnline && (
-                <div className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/30 bg-black/45 px-3 py-2 font-mono text-[11px] text-amber-200">
+                <div className="hidden items-center justify-center gap-1.5 rounded-xl border border-amber-500/30 bg-black/45 px-3 py-2 font-mono text-[11px] text-amber-200 md:inline-flex">
                   <span>ROOM {onlineRoom.code}</span>
                 </div>
               )}
             </div>
 
             {onlineError && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-red-500/40 bg-red-950/60 px-3 py-1.5 text-xs text-red-200">
+              <div className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-red-500/40 bg-red-950/60 px-3 py-1 text-[11px] text-red-200 md:py-1.5 md:text-xs">
                 <span className="flex-1 text-center">{onlineError}</span>
                 <button
                   type="button"
@@ -1985,14 +2023,16 @@ export function GunRouletteGame() {
               </div>
             )}
 
-            {/* Opponents Grid (1-5 opponents for 2-6 players) */}
+            {/* Opponents Strip (ultra-compact on mobile, full 4|4 racks on md+) */}
             <div
-              className={`grid gap-2.5 ${
+              className={`shrink-0 ${
                 topPlayers.length === 1
-                  ? "grid-cols-1"
-                  : topPlayers.length === 2 || topPlayers.length === 4
-                    ? "grid-cols-1 sm:grid-cols-2"
-                    : "grid-cols-1 sm:grid-cols-3"
+                  ? "grid grid-cols-1 gap-2"
+                  : topPlayers.length === 2
+                    ? "grid grid-cols-2 gap-1.5 md:gap-2.5"
+                    : topPlayers.length === 4
+                      ? "flex gap-1.5 overflow-x-auto pb-0.5 md:grid md:grid-cols-2 md:gap-2.5 md:overflow-visible md:pb-0"
+                      : "flex gap-1.5 overflow-x-auto pb-0.5 md:grid md:grid-cols-3 md:gap-2.5 md:overflow-visible md:pb-0"
               }`}
             >
               {topPlayers.map((opp) => {
@@ -2014,7 +2054,9 @@ export function GunRouletteGame() {
                     onClick={() => {
                       if (canSelectAsTarget) setSelectedTargetId(opp.id);
                     }}
-                    className={`brass-card rounded-2xl p-3 transition-all duration-200 ${
+                    className={`brass-card rounded-xl p-2 transition-all duration-200 md:rounded-2xl md:p-3 ${
+                      topPlayers.length >= 3 ? "min-w-[142px] flex-1 md:min-w-0" : ""
+                    } ${
                       opp.eliminated || opp.hp <= 0
                         ? "border-stone-900 opacity-40 grayscale"
                         : isTurn
@@ -2024,10 +2066,10 @@ export function GunRouletteGame() {
                             : "border-stone-800/80 opacity-90"
                     } ${canSelectAsTarget ? "cursor-pointer hover:border-red-400/60" : ""}`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex items-center justify-between gap-1.5 md:gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5 md:gap-2">
                         <div
-                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border md:h-8 md:w-8 md:rounded-xl ${
                             isTurn
                               ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
                               : isTargeted
@@ -2036,38 +2078,38 @@ export function GunRouletteGame() {
                           }`}
                         >
                           {opp.isDealer ? (
-                            <Bot className="h-4 w-4" />
+                            <Bot className="h-3.5 w-3.5 md:h-4 md:w-4" />
                           ) : (
-                            <User className="h-4 w-4" />
+                            <User className="h-3.5 w-3.5 md:h-4 md:w-4" />
                           )}
                         </div>
                         <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="truncate text-xs font-bold text-stone-100 sm:text-sm">
+                          <div className="flex flex-wrap items-center gap-1 md:gap-1.5">
+                            <span className="truncate text-[11px] font-bold text-stone-100 md:text-sm">
                               {opp.name}
                             </span>
                             {(opp.eliminated || opp.hp <= 0) && (
-                              <span className="rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[9px] text-stone-400 uppercase">
+                              <span className="rounded bg-stone-800 px-1 py-0.5 font-mono text-[8px] text-stone-400 uppercase md:px-1.5 md:text-[9px]">
                                 KO
                               </span>
                             )}
                             {opp.skipped && (
-                              <span className="rounded bg-orange-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-orange-300 uppercase">
+                              <span className="rounded bg-orange-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-orange-300 uppercase md:px-1.5 md:text-[9px]">
                                 Skip
                               </span>
                             )}
                             {isTargeted && (
-                              <span className="rounded bg-red-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-red-200 uppercase">
+                              <span className="rounded bg-red-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-red-200 uppercase md:px-1.5 md:text-[9px]">
                                 Target
                               </span>
                             )}
                             {isTurn && viewOvercharge && (
-                              <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-amber-200">
+                              <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-amber-200 md:px-1.5 md:text-[9px]">
                                 <Zap className="h-2.5 w-2.5" /> 2×
                               </span>
                             )}
                           </div>
-                          <div className="mt-1">
+                          <div className="mt-0.5 md:mt-1">
                             <HpPips
                               hp={opp.hp}
                               maxHp={opp.maxHp}
@@ -2076,12 +2118,40 @@ export function GunRouletteGame() {
                           </div>
                         </div>
                       </div>
-                      <span className="shrink-0 font-mono text-[11px] text-stone-400">
+                      <span className="shrink-0 font-mono text-[10px] text-stone-400 md:text-[11px]">
                         {opp.hp}/{opp.maxHp}
                       </span>
                     </div>
 
-                    <div className="mt-2">
+                    {/* Mobile: tiny item icon row (zero bloat) */}
+                    <div className="mt-1.5 flex items-center gap-1 overflow-hidden md:hidden">
+                      {opp.items.length === 0 ? (
+                        <span className="font-mono text-[9px] text-stone-600">
+                          Tanpa alat
+                        </span>
+                      ) : (
+                        <>
+                          {opp.items.slice(0, 8).map((it, idx) => {
+                            const Icon = ITEM_ICON[it];
+                            return (
+                              <span
+                                key={`m-opp-${opp.id}-${idx}`}
+                                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-stone-700/80 bg-black/50 text-amber-200/85"
+                                title={ITEM_DEFS[it].name}
+                              >
+                                <Icon className="h-3 w-3" />
+                              </span>
+                            );
+                          })}
+                          <span className="ml-auto font-mono text-[9px] text-stone-500">
+                            {opp.items.length}/8
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    {/* Desktop: full split 4 | 4 item rack */}
+                    <div className="mt-2 hidden md:block">
                       <ItemRack
                         items={opp.items}
                         canAct={false}
@@ -2095,8 +2165,8 @@ export function GunRouletteGame() {
               })}
             </div>
 
-            {/* Center Stage: Revolver Cylinder */}
-            <div className="relative flex flex-col items-center justify-center py-0.5">
+            {/* Center Stage: Revolver Cylinder (flex-1 so it breathes gracefully on any phone) */}
+            <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center py-0.5 md:flex-none">
               {viewCallout && (
                 <div
                   key={viewCallout.nonce}
@@ -2206,8 +2276,8 @@ export function GunRouletteGame() {
 
             {/* Target selector pills for 3-6 players */}
             {aliveRivalsOfActive.length > 1 && humanCanAct && (
-              <div className="flex flex-wrap items-center justify-center gap-1.5">
-                <span className="font-mono text-[10px] uppercase tracking-widest text-stone-500">
+              <div className="flex shrink-0 items-center justify-center gap-1 overflow-x-auto pb-0.5 md:flex-wrap md:gap-1.5 md:pb-0">
+                <span className="shrink-0 font-mono text-[9.5px] uppercase tracking-widest text-stone-500 md:text-[10px]">
                   Target:
                 </span>
                 {aliveRivalsOfActive.map((r) => (
@@ -2215,7 +2285,7 @@ export function GunRouletteGame() {
                     key={r.id}
                     type="button"
                     onClick={() => setSelectedTargetId(r.id)}
-                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                    className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition md:px-3 md:py-1 md:text-xs ${
                       effectiveTargetId === r.id
                         ? "border-red-400 bg-red-500/20 text-red-100"
                         : "border-stone-700 bg-black/40 text-stone-400 hover:border-red-500/40 hover:text-stone-200"
@@ -2228,7 +2298,7 @@ export function GunRouletteGame() {
             )}
 
             {/* Action Buttons */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid shrink-0 grid-cols-2 gap-2 md:gap-3">
               <button
                 type="button"
                 data-sfx="custom"
@@ -2236,7 +2306,7 @@ export function GunRouletteGame() {
                   !humanCanAct || (mode === "tutorial" && tutorialStep !== 3)
                 }
                 onClick={() => handleShoot("rival")}
-                className={`group flex flex-col items-center justify-center rounded-2xl border px-4 py-3.5 transition duration-150 ${
+                className={`group flex flex-col items-center justify-center rounded-xl border px-2.5 py-2 transition duration-150 md:rounded-2xl md:px-4 md:py-3.5 ${
                   humanCanAct && (mode !== "tutorial" || tutorialStep === 3)
                     ? mode === "tutorial" && tutorialStep === 3
                       ? "cursor-pointer border-red-300 bg-gradient-to-b from-red-800/75 to-red-950/90 text-red-50 ring-2 ring-red-400/70 shadow-[0_0_28px_rgba(229,72,58,0.45)]"
@@ -2244,12 +2314,13 @@ export function GunRouletteGame() {
                     : "cursor-not-allowed border-stone-800 bg-stone-900/40 text-stone-600 opacity-50"
                 }`}
               >
-                <div className="flex items-center gap-2 font-display text-sm font-bold tracking-wider">
-                  <Crosshair className="h-4 w-4 text-red-300 group-disabled:text-stone-600" />
+                <div className="flex items-center gap-1.5 font-display text-xs font-bold tracking-wider md:gap-2 md:text-sm">
+                  <Crosshair className="h-3.5 w-3.5 text-red-300 group-disabled:text-stone-600 md:h-4 md:w-4" />
                   <span>TEMBAK LAWAN</span>
                 </div>
-                <span className="mt-1 font-mono text-[10px] tracking-wider opacity-80">
-                  Target: {humanCanAct && effectiveTargetObj ? effectiveTargetObj.name : "—"} · [A]
+                <span className="mt-0.5 truncate max-w-full font-mono text-[9.5px] tracking-wider opacity-80 md:mt-1 md:text-[10px]">
+                  {humanCanAct && effectiveTargetObj ? effectiveTargetObj.name : "—"}
+                  <span className="hidden md:inline"> · [A]</span>
                 </span>
               </button>
 
@@ -2260,7 +2331,7 @@ export function GunRouletteGame() {
                   !humanCanAct || (mode === "tutorial" && tutorialStep !== 1)
                 }
                 onClick={() => handleShoot("self")}
-                className={`group flex flex-col items-center justify-center rounded-2xl border px-4 py-3.5 transition duration-150 ${
+                className={`group flex flex-col items-center justify-center rounded-xl border px-2.5 py-2 transition duration-150 md:rounded-2xl md:px-4 md:py-3.5 ${
                   humanCanAct && (mode !== "tutorial" || tutorialStep === 1)
                     ? mode === "tutorial" && tutorialStep === 1
                       ? "cursor-pointer border-sky-200 bg-gradient-to-b from-sky-800/70 to-slate-950/90 text-sky-50 ring-2 ring-sky-300/70 shadow-[0_0_28px_rgba(94,165,201,0.45)]"
@@ -2268,19 +2339,20 @@ export function GunRouletteGame() {
                     : "cursor-not-allowed border-stone-800 bg-stone-900/40 text-stone-600 opacity-50"
                 }`}
               >
-                <div className="flex items-center gap-2 font-display text-sm font-bold tracking-wider">
-                  <Shield className="h-4 w-4 text-sky-300 group-disabled:text-stone-600" />
+                <div className="flex items-center gap-1.5 font-display text-xs font-bold tracking-wider md:gap-2 md:text-sm">
+                  <Shield className="h-3.5 w-3.5 text-sky-300 group-disabled:text-stone-600 md:h-4 md:w-4" />
                   <span>UJI DIRI</span>
                 </div>
-                <span className="mt-1 font-mono text-[10px] tracking-wider opacity-80">
-                  Blank → +1 Giliran · [S]
+                <span className="mt-0.5 font-mono text-[9.5px] tracking-wider opacity-80 md:mt-1 md:text-[10px]">
+                  Blank → +1 Giliran
+                  <span className="hidden md:inline"> · [S]</span>
                 </span>
               </button>
             </div>
 
             {/* Bottom Active/Self Player Card (4 slots left · Player · 4 slots right) */}
             <section
-              className={`brass-card rounded-2xl p-3.5 transition-all duration-200 ${
+              className={`brass-card shrink-0 rounded-xl p-2 transition-all duration-200 md:rounded-2xl md:p-3.5 ${
                 viewActiveId === bottomPlayer.id && viewPhase !== "gameover"
                   ? "border-amber-400/75 shadow-[0_0_28px_rgba(212,162,76,0.2)]"
                   : "border-stone-800/80 opacity-90"
@@ -2305,6 +2377,44 @@ export function GunRouletteGame() {
                     remainingTotal: viewRemaining.total,
                   });
                 }}
+                mobileHeader={
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-stone-800/70 bg-black/35 px-2.5 py-1.5">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <div
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${
+                          viewActiveId === bottomPlayer.id
+                            ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
+                            : "border-stone-700 bg-black/40 text-stone-400"
+                        }`}
+                      >
+                        <User className="h-3.5 w-3.5" />
+                      </div>
+                      <span className="truncate text-xs font-bold text-stone-100">
+                        {bottomPlayer.name}
+                      </span>
+                      {bottomPlayer.skipped && (
+                        <span className="rounded bg-orange-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-orange-300 uppercase">
+                          Skip
+                        </span>
+                      )}
+                      {viewActiveId === bottomPlayer.id && viewOvercharge && (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-amber-200">
+                          <Zap className="h-2.5 w-2.5" /> 2×
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <HpPips
+                        hp={bottomPlayer.hp}
+                        maxHp={bottomPlayer.maxHp}
+                        isCurrent={viewActiveId === bottomPlayer.id}
+                      />
+                      <span className="font-mono text-[10px] text-stone-400">
+                        {bottomPlayer.hp}/{bottomPlayer.maxHp}
+                      </span>
+                    </div>
+                  </div>
+                }
                 centerContent={
                   <div className="flex flex-col items-center gap-1.5 rounded-2xl border border-stone-800/80 bg-black/35 px-4 py-3 text-center md:w-full">
                     <div
@@ -2348,10 +2458,52 @@ export function GunRouletteGame() {
               />
             </section>
 
-            {/* Bottom Feed: Log (+ Live Chat in Online mode) */}
+            {/* Mobile: slim 1-line Log/Chat bar (opens drawer overlay, ZERO scrolling!) */}
+            <div className="flex shrink-0 items-center gap-1.5 rounded-xl border border-stone-800/80 bg-black/45 px-2.5 py-1.5 md:hidden">
+              <div className="min-w-0 flex-1 truncate text-[11px] text-stone-300">
+                {viewLogs[0] ? (
+                  <>
+                    <span className="font-semibold text-amber-200/90">
+                      {viewLogs[0].actor}:
+                    </span>{" "}
+                    {viewLogs[0].message}
+                  </>
+                ) : (
+                  <span className="text-stone-500">Siap bermain</span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileDrawer("log")}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-900 px-2 py-1 font-mono text-[10px] text-stone-200"
+              >
+                <ScrollText className="h-3 w-3 text-amber-300" />
+                Log
+              </button>
+              {isOnline && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawer("chat");
+                    setUnreadChat(0);
+                  }}
+                  className="relative inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-900 px-2 py-1 font-mono text-[10px] text-stone-200"
+                >
+                  <MessageSquare className="h-3 w-3 text-sky-300" />
+                  Chat
+                  {unreadChat > 0 && (
+                    <span className="absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[8px] font-bold text-stone-950">
+                      {unreadChat}
+                    </span>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {/* Desktop: full Log (+ Live Chat in Online mode) */}
             <div
-              className={`grid gap-2.5 ${
-                isOnline ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1"
+              className={`hidden gap-2.5 md:grid ${
+                isOnline ? "grid-cols-2" : "grid-cols-1"
               }`}
             >
               <div className="rounded-2xl border border-stone-800/80 bg-black/35 px-3.5 py-2.5">
@@ -2588,10 +2740,81 @@ export function GunRouletteGame() {
         onStartTutorial={startTutorialMatch}
       />
 
+      {/* Mobile Drawer Sheet for Log / Chat */}
+      {mobileDrawer && (
+        <div
+          className="fixed inset-0 z-50 flex items-end bg-black/70 p-2 backdrop-blur-xs md:hidden"
+          onClick={() => setMobileDrawer(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={mobileDrawer === "log" ? "Catatan Meja" : "Obrolan Meja"}
+            className="brass-card w-full rounded-2xl p-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <span className="font-mono text-xs font-bold uppercase tracking-[0.18em] text-amber-200">
+                {mobileDrawer === "log" ? "Catatan Meja" : "Obrolan Meja"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileDrawer(null)}
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
+                aria-label="Tutup"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {mobileDrawer === "log" ? (
+              <ul className="max-h-60 space-y-1.5 overflow-y-auto text-xs">
+                {viewLogs.length === 0 ? (
+                  <li className="text-stone-500">Belum ada aksi.</li>
+                ) : (
+                  viewLogs.map((entry) => (
+                    <li
+                      key={entry.id}
+                      className="flex items-baseline gap-2 leading-snug text-stone-300"
+                    >
+                      <span className="shrink-0 font-mono text-[10px] text-stone-500">
+                        R{entry.round}
+                      </span>
+                      <span
+                        className={`font-semibold ${
+                          entry.tone === "live"
+                            ? "text-red-300"
+                            : entry.tone === "blank"
+                              ? "text-sky-300"
+                              : entry.tone === "warn"
+                                ? "text-orange-300"
+                                : entry.tone === "item"
+                                  ? "text-amber-200"
+                                  : "text-stone-400"
+                        }`}
+                      >
+                        {entry.actor}:
+                      </span>
+                      <span className="text-stone-300/90">{entry.message}</span>
+                    </li>
+                  ))
+                )}
+              </ul>
+            ) : isOnline ? (
+              <RoomChat
+                messages={onlineRoom.chat}
+                myPlayerId={onlineSession?.playerId ?? 0}
+                onSend={(text) => void postOnline("chat", { text })}
+              />
+            ) : null}
+          </div>
+        </div>
+      )}
+
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
 
       {!inMenu && (
-        <footer className="pb-3 text-center font-mono text-[10px] tracking-widest text-stone-600 uppercase">
+        <footer className="hidden pb-3 text-center font-mono text-[10px] tracking-widest text-stone-600 uppercase md:block">
           A = Tembak Lawan · S = Uji Diri · M = Suara · ? = Aturan & Alat
         </footer>
       )}

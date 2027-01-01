@@ -107,3 +107,30 @@ button {
 .animate-subtle-pulse {
   animation: subtle-pulse 1.8s ease-in-out infinite;
 }
+
+/* Compact cylinder sizing for short mobile viewports (e.g. iPhone SE 375x667) */
+.cylinder-stage {
+  width: 176px;
+  height: 176px;
+}
+
+@media (max-height: 700px) {
+  .cylinder-stage {
+    width: 146px;
+    height: 146px;
+  }
+}
+
+@media (min-width: 640px) {
+  .cylinder-stage {
+    width: 224px;
+    height: 224px;
+  }
+}
+
+@media (min-width: 768px) {
+  .cylinder-stage {
+    width: 288px;
+    height: 288px;
+  }
+}
