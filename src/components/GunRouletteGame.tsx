@@ -1143,6 +1143,7 @@ export function GunRouletteGame() {
       actor.stats.itemsUsed += 1;
 
       if (item === "knife") {
+        if (overcharge) return;
         sound.knife();
         setOvercharge(true);
         setPlayers(nextPlayers);
@@ -1358,6 +1359,7 @@ export function GunRouletteGame() {
 
   const handleUseItem = useCallback(
     (item: ItemId) => {
+      if (item === "knife" && viewOvercharge) return;
       if (item === "gloves") {
         setStealModalOpen(true);
         return;
@@ -1369,7 +1371,7 @@ export function GunRouletteGame() {
         executeLocalItem(item);
       }
     },
-    [executeLocalItem, isOnline, postOnline]
+    [executeLocalItem, isOnline, postOnline, viewOvercharge]
   );
 
   const handleStealPick = useCallback(
@@ -1383,7 +1385,7 @@ export function GunRouletteGame() {
         executeLocalItem("gloves", { targetPlayerId, itemIndex });
       }
     },
-    [executeLocalItem, isOnline, postOnline]
+    [executeLocalItem, isOnline, postOnline, viewOvercharge]
   );
 
   const handleSkipIntro = useCallback(() => {
@@ -2361,6 +2363,7 @@ export function GunRouletteGame() {
               <ItemRack
                 items={bottomPlayer.items}
                 canAct={humanCanAct && bottomPlayer.id === viewActiveId}
+                knifeActive={viewOvercharge && viewActiveId === bottomPlayer.id}
                 onUseItem={handleUseItem}
                 isItemDisabled={(item) => {
                   if (mode === "tutorial") {

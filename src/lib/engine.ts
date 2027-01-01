@@ -21,7 +21,7 @@ export const ITEM_DEFS: Record<ItemId, ItemDef> = {
     name: "Pisau",
     shortLabel: "2× DMG",
     description:
-      "Memberikan 2× damage pada tembakan LIVE berikutnya di giliran ini.",
+      "Memberikan 2× damage pada tembakan LIVE berikutnya (tidak bisa ditimpa 2× selama masih aktif).",
   },
   magnifier: {
     id: "magnifier",

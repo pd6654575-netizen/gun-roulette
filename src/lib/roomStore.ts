@@ -1150,6 +1150,16 @@ export async function performRoomAction(
     actor.stats.itemsUsed += 1;
 
     if (item === "knife") {
+      if (room.overcharge) {
+        actor.items.splice(idxInHand, 0, item);
+        actor.stats.itemsUsed -= 1;
+        return {
+          result: {
+            error: "Pisau sudah aktif (2× DMG) dan tidak bisa ditimpa.",
+            status: 400 as const,
+          },
+        };
+      }
       room.overcharge = true;
       setSoundEvent(room, "knife");
       setCallout(room, "PISAU! 2× DMG", "item");

@@ -21,6 +21,7 @@ interface ItemRackProps {
   compact?: boolean;
   centerContent?: React.ReactNode;
   mobileHeader?: React.ReactNode;
+  knifeActive?: boolean;
 }
 
 export const ITEM_ICON: Record<
@@ -56,6 +57,7 @@ export function ItemRack({
   compact = false,
   centerContent,
   mobileHeader,
+  knifeActive = false,
 }: ItemRackProps) {
   const slots = Array.from({ length: MAX_ITEMS }, (_, i) => items[i] ?? null);
   const leftSlots = slots.slice(0, 4);
@@ -77,7 +79,8 @@ export function ItemRack({
 
     const def = ITEM_DEFS[item];
     const Icon = ITEM_ICON[item];
-    const disabled = !canAct || isItemDisabled(item);
+    const isKnifeLocked = item === "knife" && knifeActive;
+    const disabled = !canAct || isKnifeLocked || isItemDisabled(item);
 
     return (
       <button
@@ -86,13 +89,19 @@ export function ItemRack({
         data-sfx={item === "gloves" ? undefined : "custom"}
         disabled={disabled}
         onClick={() => onUseItem(item)}
-        title={`${def.name}: ${def.description}`}
+        title={
+          isKnifeLocked
+            ? "Pisau sudah aktif (2× DMG) — tidak bisa ditimpa atau dipakai ulang sebelum menembak"
+            : `${def.name}: ${def.description}`
+        }
         className={`group flex flex-col items-center justify-center gap-0.5 rounded-lg border bg-gradient-to-b from-stone-900/90 to-black/80 px-1 transition duration-150 md:rounded-xl md:px-1.5 ${
           compact ? "h-[36px] md:h-[40px]" : "h-[38px] md:h-[54px]"
         } ${
-          disabled
-            ? "cursor-not-allowed border-stone-800 text-stone-600 opacity-45"
-            : `${ITEM_ACCENT[item]} cursor-pointer hover:-translate-y-0.5 hover:bg-stone-800/90 active:translate-y-0`
+          isKnifeLocked
+            ? "cursor-not-allowed border-amber-500/40 text-amber-300/60 opacity-65"
+            : disabled
+              ? "cursor-not-allowed border-stone-800 text-stone-600 opacity-45"
+              : `${ITEM_ACCENT[item]} cursor-pointer hover:-translate-y-0.5 hover:bg-stone-800/90 active:translate-y-0`
         }`}
       >
         <Icon
@@ -107,7 +116,7 @@ export function ItemRack({
         </span>
         {!compact && (
           <span className="hidden font-mono text-[8.5px] uppercase tracking-wider opacity-75 md:inline">
-            {def.shortLabel}
+            {isKnifeLocked ? "Aktif" : def.shortLabel}
           </span>
         )}
       </button>

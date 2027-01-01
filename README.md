@@ -29,7 +29,7 @@ Game duel probabilitas silinder revolver bergaya **tabletop arcade** untuk **2�
 
 | Alat | Efek |
 | --- | --- |
-| **Pisau** | Memberikan `2× damage` pada tembakan LIVE berikutnya di giliran ini |
+| **Pisau** | Memberikan `2× damage` pada tembakan LIVE berikutnya *(tidak bisa ditimpa 2× selama masih aktif)* |
 | **Kaca Pembesar** | Melihat diam-diam isi peluru saat ini |
 | **Minum Soda** | Mengeluarkan peluru saat ini tanpa ditembakkan |
 | **Sarung Tangan** | Mengambil 1 alat milik pemain lain *(tidak bisa mengambil Sarung Tangan)* |
