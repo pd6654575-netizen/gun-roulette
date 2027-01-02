@@ -17,6 +17,7 @@ import {
   getRemainingCounts,
   getVestCharges,
   invertRemainingShells,
+  isCharacterLocked,
   isItemDisabledForPlayer,
   ITEM_DEFS,
   makeUnorderedPreviewChambers,
@@ -1979,6 +1980,14 @@ export async function setPlayerCharacter(
       return {
         result: {
           error: "Mode Teamers hanya menggunakan karakter Default.",
+          status: 400 as const,
+        },
+      };
+    }
+    if (isCharacterLocked(String(characterRaw) as CharacterId)) {
+      return {
+        result: {
+          error: "Karakter selain Default sedang dikunci sementara.",
           status: 400 as const,
         },
       };

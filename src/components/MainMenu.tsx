@@ -16,7 +16,13 @@ import {
   Unlock,
   Users,
 } from "lucide-react";
-import { ALL_CHARACTER_IDS, CHARACTER_DEFS, sanitizeCharacter } from "@/lib/engine";
+import {
+  ALL_CHARACTER_IDS,
+  CHARACTER_DEFS,
+  isCharacterLocked,
+  NON_DEFAULT_CHARACTERS_LOCKED,
+  sanitizeCharacter,
+} from "@/lib/engine";
 import { sound } from "@/lib/sound";
 import type {
   CharacterId,
@@ -338,7 +344,9 @@ export function MainMenu({
             compact
           />
           <p className="mt-2 px-0.5 text-[11px] leading-snug text-stone-400">
-            {activeChar.description}
+            {NON_DEFAULT_CHARACTERS_LOCKED
+              ? "Karakter selain Default sedang dikunci sementara. " + activeChar.description
+              : activeChar.description}
           </p>
         </div>
 
@@ -914,11 +922,15 @@ export function MainMenu({
                         }}
                         className="rounded-lg border border-stone-800 bg-stone-950 px-2 py-1 font-mono text-[10.5px] text-amber-200 outline-none focus:border-amber-400/60"
                       >
-                        {ALL_CHARACTER_IDS.map((cid) => (
-                          <option key={cid} value={cid}>
-                            {CHARACTER_DEFS[cid].name} · {CHARACTER_DEFS[cid].shortLabel}
-                          </option>
-                        ))}
+                        {ALL_CHARACTER_IDS.map((cid) => {
+                          const locked = isCharacterLocked(cid);
+                          return (
+                            <option key={cid} value={cid} disabled={locked}>
+                              {CHARACTER_DEFS[cid].name} ·{" "}
+                              {locked ? "Terkunci" : CHARACTER_DEFS[cid].shortLabel}
+                            </option>
+                          );
+                        })}
                       </select>
                     )}
                   </div>

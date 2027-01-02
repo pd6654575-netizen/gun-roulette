@@ -2,7 +2,13 @@
 
 import { useState } from "react";
 import { CalendarDays, Sparkles, X } from "lucide-react";
-import { ALL_CHARACTER_IDS, ALL_ITEM_IDS, CHARACTER_DEFS, ITEM_DEFS } from "@/lib/engine";
+import {
+  ALL_CHARACTER_IDS,
+  ALL_ITEM_IDS,
+  CHARACTER_DEFS,
+  isCharacterLocked,
+  ITEM_DEFS,
+} from "@/lib/engine";
 import { CHARACTER_ICON } from "./CharacterPicker";
 import { ITEM_ICON } from "./ItemRack";
 
@@ -183,7 +189,7 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
                           {def.name}
                         </span>
                         <span className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-[9px]">
-                          {def.shortLabel}
+                          {isCharacterLocked(cid) ? "Terkunci" : def.shortLabel}
                         </span>
                       </div>
                       <div className="mt-0.5 text-[11px] leading-snug text-stone-300/90">

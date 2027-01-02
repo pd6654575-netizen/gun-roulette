@@ -66,6 +66,13 @@ export const ALL_CHARACTER_IDS: CharacterId[] = [
   "giant",
 ];
 
+/** Temporarily lock all characters except Default (flip to false to unlock) */
+export const NON_DEFAULT_CHARACTERS_LOCKED = true;
+
+export function isCharacterLocked(id: CharacterId): boolean {
+  return NON_DEFAULT_CHARACTERS_LOCKED && id !== "default";
+}
+
 export function sanitizeCharacter(raw: unknown): CharacterId {
   if (
     raw === "default" ||
@@ -74,7 +81,7 @@ export function sanitizeCharacter(raw: unknown): CharacterId {
     raw === "defender" ||
     raw === "giant"
   ) {
-    return raw;
+    return isCharacterLocked(raw) ? "default" : raw;
   }
   return "default";
 }
