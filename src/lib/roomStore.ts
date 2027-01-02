@@ -3,15 +3,19 @@ import { ensureRoomsSchema, getDbPool, hasDatabaseUrl } from "./db";
 import {
   addRandomShellAndSpin,
   ALL_EMOTE_IDS,
+  applyCharacterStartBonuses,
+  ATTACKER_KNIFE_BONUS_CHANCE,
   createInitialPlayer,
   dealItems,
   decideDealerAction,
+  DEFENDER_VEST_CHANCE,
   EMOTE_TTL_MS,
   generateRoundCylinder,
   getAlivePlayerIds,
   getLighterTargets,
   getNextAlivePlayerId,
   getRemainingCounts,
+  getVestCharges,
   invertRemainingShells,
   isItemDisabledForPlayer,
   ITEM_DEFS,
@@ -23,10 +27,13 @@ import {
   pickRandomRemainingShell,
   removeItemAtIndex,
   respinRemaining,
+  sanitizeCharacter,
+  setVestCharges,
 } from "./engine";
 import type {
   CalloutState,
   ChamberState,
+  CharacterId,
   ChatMessage,
   Difficulty,
   EmoteId,
@@ -92,7 +99,10 @@ interface InternalRoom {
   introMeta: { live: number; blank: number };
   spentShells: Shell[];
   overcharge: boolean;
+  knifeBonus?: boolean;
   turnDirection?: 1 | -1;
+  pendingCompassFlip?: boolean;
+  shellsMystery?: boolean;
   rotationDeg: number;
   isSpinning: boolean;
   winnerId: number | null;
@@ -328,6 +338,8 @@ function setupRound(room: InternalRoom, roundNum: number, starterId: number) {
   room.currentIndex = 0;
   room.spentShells = [];
   room.overcharge = false;
+  room.knifeBonus = false;
+  room.shellsMystery = false;
   room.introMeta = { live: generated.liveCount, blank: generated.blankCount };
   room.rotationDeg = Math.ceil(room.rotationDeg / 360) * 360;
   room.isSpinning = false;
@@ -375,23 +387,56 @@ function executeShotOnRoom(
 
   const teamers = isTeamersRoom(room);
   const isSelf = target.id === actor.id;
-  const rawDmg = shell === "live" ? (room.overcharge ? 2 : 1) : 0;
-  let absorbedByVest = false;
+  const rawDmg =
+    shell === "live"
+      ? room.overcharge
+        ? room.knifeBonus
+          ? 3
+          : 2
+        : 1
+      : 0;
   let dmg = rawDmg;
+  let absorbedByVest = false;
 
   actor.stats.shotsFired += 1;
   clearPrivateIntel(room);
 
+  // Defender passive: every 2 self-shots (LIVE or BLANK), 10% chance to gain +1 Rompi
+  let defenderProcced = false;
+  if (isSelf && !actor.isDealer && actor.character === "defender") {
+    actor.selfShots = (actor.selfShots ?? 0) + 1;
+    if (actor.selfShots % 2 === 0 && Math.random() < DEFENDER_VEST_CHANCE) {
+      defenderProcced = true;
+      if (teamers) {
+        for (const p of room.players) {
+          if (!p.isDealer) setVestCharges(p, getVestCharges(p) + 1);
+        }
+      } else {
+        setVestCharges(actor, getVestCharges(actor) + 1);
+      }
+      pushLog(
+        room,
+        actor.name,
+        "Pasif Defender aktif! Mendapat +1 Rompi (menahan 1 damage LIVE).",
+        "item"
+      );
+    }
+  }
+
   if (shell === "live") {
-    if (target.vestActive) {
+    const vestCharges = getVestCharges(target);
+    if (vestCharges > 0) {
       absorbedByVest = true;
       dmg = Math.max(0, rawDmg - 1);
       if (teamers && !target.isDealer) {
         for (const p of room.players) {
-          if (!p.isDealer) p.vestActive = false;
+          if (!p.isDealer) setVestCharges(p, Math.max(0, vestCharges - 1));
         }
       } else {
-        target.vestActive = false;
+        setVestCharges(target, vestCharges - 1);
+      }
+      if (dmg === 0) {
+        setSoundEvent(room, "armor_block");
       }
     }
 
@@ -422,7 +467,9 @@ function executeShotOnRoom(
           ? "ROMPI MENAHAN! 0 DMG"
           : `ROMPI −1 DMG! Sisa −${dmg} HP`
         : room.overcharge
-          ? `LIVE! −${dmg} HP (2×)`
+          ? room.knifeBonus
+            ? `LIVE! −${dmg} HP (3×)`
+            : `LIVE! −${dmg} HP (2×)`
           : `LIVE! −${dmg} HP`,
       absorbedByVest && dmg === 0 ? "item" : "live"
     );
@@ -444,7 +491,15 @@ function executeShotOnRoom(
     );
   } else {
     if (isSelf) actor.stats.blanksSurvived += 1;
-    setCallout(room, isSelf ? "BLANK! +1 GILIRAN" : "BLANK!", "blank");
+    setCallout(
+      room,
+      defenderProcced
+        ? "BLANK! +1 GILIRAN & +1 ROMPI"
+        : isSelf
+          ? "BLANK! +1 GILIRAN"
+          : "BLANK!",
+      defenderProcced ? "item" : "blank"
+    );
     pushLog(
       room,
       actor.name,
@@ -462,6 +517,7 @@ function executeShotOnRoom(
     nonce: nextSeq(room),
   };
   room.overcharge = false;
+  room.knifeBonus = false;
   room.spentShells.push(shell);
   room.currentIndex += 1;
   room.rotationDeg -= 60;
@@ -521,9 +577,27 @@ function executeItemOnRoom(
       return { error: "Pisau sudah aktif (2× DMG) dan tidak bisa ditimpa." };
     }
     room.overcharge = true;
+    let bonus = false;
+    if (!actor.isDealer && actor.character === "attacker") {
+      if (Math.random() < ATTACKER_KNIFE_BONUS_CHANCE) {
+        bonus = true;
+        room.knifeBonus = true;
+      }
+    }
     setSoundEvent(room, "knife");
-    setCallout(room, "PISAU! 2× DMG", "item");
-    pushLog(room, actor.name, "Memakai Pisau (tembakan LIVE berikutnya 2 DMG).", "item");
+    setCallout(
+      room,
+      bonus ? "ATTACKER! +1 DMG (3×)" : "PISAU! 2× DMG",
+      "item"
+    );
+    pushLog(
+      room,
+      actor.name,
+      bonus
+        ? "Memakai Pisau → Pasif Attacker aktif! (+1 DMG tambahan, total 3 DMG)."
+        : "Memakai Pisau (tembakan LIVE berikutnya 2 DMG).",
+      "item"
+    );
     return { schedulesDealerFollowup: Boolean(actor.isDealer) };
   }
 
@@ -564,30 +638,39 @@ function executeItemOnRoom(
   }
 
   if (item === "gloves") {
-    const victim = room.players.find(
-      (p) =>
-        p.id === targetPlayerId &&
-        p.id !== actor.id &&
-        p.hp > 0 &&
-        !p.eliminated &&
-        (!teamers || Boolean(actor.isDealer) !== Boolean(p.isDealer)) &&
-        p.items.some((it) => it !== "gloves")
-    );
+    const victim = room.players.find((p) => {
+      if (
+        p.id !== targetPlayerId ||
+        p.id === actor.id ||
+        p.hp <= 0 ||
+        p.eliminated ||
+        (teamers && Boolean(actor.isDealer) === Boolean(p.isDealer))
+      ) {
+        return false;
+      }
+      const prot = new Set(p.protectedSlots ?? []);
+      return p.items.some((it, idx) => it !== "gloves" && !prot.has(idx));
+    });
     if (!victim) {
       restoreActorItem();
       return {
         error: teamers && !actor.isDealer
           ? "Dealer tidak punya alat yang bisa diambil (selain Sarung Tangan)."
-          : "Pilih pemain lain yang punya alat (selain Sarung Tangan).",
+          : "Pilih pemain lain yang punya alat (selain Sarung Tangan / Mirror Tactical).",
       };
     }
+    const protSet = new Set(victim.protectedSlots ?? []);
     const stealIdx =
       itemIndex !== undefined && itemIndex >= 0 && itemIndex < victim.items.length
         ? itemIndex
-        : victim.items.findIndex((it) => it !== "gloves");
+        : victim.items.findIndex((it, idx) => it !== "gloves" && !protSet.has(idx));
     if (stealIdx === -1 || victim.items[stealIdx] === "gloves") {
       restoreActorItem();
       return { error: "Tidak bisa mengambil Sarung Tangan milik pemain lain." };
+    }
+    if (protSet.has(stealIdx)) {
+      restoreActorItem();
+      return { error: "Mirror milik Tactical tidak dapat dicuri." };
     }
     const stolen = removeItemAtIndex(victim, stealIdx)!;
     actor.items.push(stolen);
@@ -727,6 +810,40 @@ function executeItemOnRoom(
     return { schedulesDealerFollowup: Boolean(actor.isDealer) };
   }
 
+  if (item === "mirror") {
+    const copyCandidates = actor.items
+      .map((it, i) => ({ it, i }))
+      .filter((x) => x.it !== "mirror");
+    if (copyCandidates.length === 0) {
+      restoreActorItem();
+      return {
+        error: "Tidak ada item lain untuk disalin (Mirror tidak bisa menyalin Mirror).",
+      };
+    }
+    let targetItem: ItemId | undefined;
+    if (itemIndex !== undefined) {
+      const adjustedIdx = itemIndex > idxInHand ? itemIndex - 1 : itemIndex;
+      if (
+        adjustedIdx >= 0 &&
+        adjustedIdx < actor.items.length &&
+        actor.items[adjustedIdx] !== "mirror"
+      ) {
+        targetItem = actor.items[adjustedIdx];
+      }
+    }
+    const chosen = targetItem ?? copyCandidates[0].it;
+    actor.items.push(chosen);
+    setSoundEvent(room, "mirror");
+    setCallout(room, `MIRROR! SALIN ${ITEM_DEFS[chosen].name.toUpperCase()}`, "item");
+    pushLog(
+      room,
+      actor.name,
+      `Memakai Mirror (Tactical) → menyalin ${ITEM_DEFS[chosen].name}.`,
+      "item"
+    );
+    return { schedulesDealerFollowup: Boolean(actor.isDealer) };
+  }
+
   if (item === "lighter") {
     const candidates = getLighterTargets(room.players, actor.id).filter(
       (p) => !teamers || Boolean(actor.isDealer) !== Boolean(p.isDealer)
@@ -762,12 +879,23 @@ function executeItemOnRoom(
   }
 
   if (item === "bell") {
+    const beforeLen = actor.items.length;
+    actor.items = dealItems(actor.items, room.players.length, 1);
+    const gained = actor.items.length > beforeLen ? actor.items[actor.items.length - 1] : null;
     setSoundEvent(room, "bell");
-    setCallout(room, `${actor.name} LEWAT GILIRAN`, "warn");
+    setCallout(
+      room,
+      gained
+        ? `${actor.name} LEWAT · +1 ${ITEM_DEFS[gained].name.toUpperCase()}`
+        : `${actor.name} LEWAT GILIRAN`,
+      "warn"
+    );
     pushLog(
       room,
       actor.name,
-      "Membunyikan Lonceng Bel (melewati giliran sendiri tanpa menembak).",
+      gained
+        ? `Membunyikan Lonceng Bel (lewat giliran tanpa menembak, +1 item acak: ${ITEM_DEFS[gained].name}).`
+        : "Membunyikan Lonceng Bel (melewati giliran sendiri tanpa menembak).",
       "warn"
     );
     room.phase = "resolving";
@@ -793,18 +921,17 @@ function executeItemOnRoom(
     room.chambers = res.chambers;
     room.totalShells = res.totalShells;
     room.currentIndex = 0;
-    const updatedCounts = getRemainingCounts(room.chambers, 0);
-    room.introMeta = { live: updatedCounts.live, blank: updatedCounts.blank };
+    room.shellsMystery = true;
     clearPrivateIntel(room);
     room.phase = "resolving";
     room.isSpinning = true;
     room.rotationDeg -= 720;
     setSoundEvent(room, "spin");
-    setCallout(room, "KACAMATA HITAM! +1 PELURU", "item");
+    setCallout(room, `KACAMATA HITAM! +${res.addedCount} PELURU`, "item");
     pushLog(
       room,
       actor.name,
-      "Memakai Kacamata Hitam (+1 peluru acak & silinder diputar ulang).",
+      `Memakai Kacamata Hitam (+${res.addedCount} peluru acak & silinder diputar — isi LIVE/BLANK dirahasiakan!).`,
       "item"
     );
     room.pending = { at: now + 1050, kind: "play_start" };
@@ -812,71 +939,19 @@ function executeItemOnRoom(
   }
 
   if (item === "compass") {
-    const nextDir: 1 | -1 = (room.turnDirection ?? 1) === 1 ? -1 : 1;
-    room.turnDirection = nextDir;
+    if (room.pendingCompassFlip) {
+      restoreActorItem();
+      return { error: "Kompas sudah aktif untuk giliran ini." };
+    }
+    room.pendingCompassFlip = true;
     setSoundEvent(room, "compass");
-    setCallout(
-      room,
-      nextDir === -1 ? "KOMPAS! ARAH ↺ TERBALIK" : "KOMPAS! ARAH ↻ NORMAL",
-      "item"
-    );
+    setCallout(room, "KOMPAS SIAP! ARAH DIBALIK SETELAH GILIRAN", "item");
     pushLog(
       room,
       actor.name,
-      `Memakai Kompas → arah giliran dibalik (${
-        nextDir === -1 ? "berlawanan jarum jam" : "searah jarum jam"
-      }).`,
+      "Memakai Kompas → arah urutan giliran akan dibalik setelah giliran ini selesai.",
       "item"
     );
-    return { schedulesDealerFollowup: Boolean(actor.isDealer) };
-  }
-
-  if (item === "mirror") {
-    const copyCandidates = actor.items
-      .map((it, i) => ({ it, i }))
-      .filter((x) => x.it !== "mirror");
-    if (copyCandidates.length === 0) {
-      restoreActorItem();
-      return { error: "Tidak ada item lain untuk disalin (Mirror tidak bisa menyalin Mirror)." };
-    }
-    // Note: itemIndex comes from the original hand indices BEFORE mirror was removed
-    let targetItem: ItemId | undefined;
-    if (itemIndex !== undefined) {
-      const adjustedIdx = itemIndex > idxInHand ? itemIndex - 1 : itemIndex;
-      if (adjustedIdx >= 0 && adjustedIdx < actor.items.length && actor.items[adjustedIdx] !== "mirror") {
-        targetItem = actor.items[adjustedIdx];
-      }
-    }
-    const chosen = targetItem ?? copyCandidates[0].it;
-    actor.items.push(chosen);
-    setSoundEvent(room, "mirror");
-    setCallout(room, `MIRROR! SALIN ${ITEM_DEFS[chosen].name.toUpperCase()}`, "item");
-    pushLog(
-      room,
-      actor.name,
-      `Memakai Mirror → menyalin ${ITEM_DEFS[chosen].name}.`,
-      "item"
-    );
-    return { schedulesDealerFollowup: Boolean(actor.isDealer) };
-  }
-
-  if (item === "vest") {
-    if (actor.vestActive) {
-      restoreActorItem();
-      return { error: "Rompi sudah aktif dan tidak bisa ditimpa." };
-    }
-    if (teamers && !actor.isDealer) {
-      for (const p of room.players) {
-        if (!p.isDealer) p.vestActive = true;
-      }
-      setCallout(room, "ROMPI TIM AKTIF! (−1 DMG)", "item");
-      pushLog(room, actor.name, "Memakai Rompi (menahan 1 damage LIVE berikutnya untuk tim).", "item");
-    } else {
-      actor.vestActive = true;
-      setCallout(room, "ROMPI AKTIF! (−1 DMG)", "item");
-      pushLog(room, actor.name, "Memakai Rompi (menahan 1 damage LIVE berikutnya).", "item");
-    }
-    setSoundEvent(room, "vest");
     return { schedulesDealerFollowup: Boolean(actor.isDealer) };
   }
 
@@ -1007,6 +1082,16 @@ function advancePending(room: InternalRoom): boolean {
         }
         const shooterIsDealer = Boolean(shooter?.isDealer);
         const keepTurn = Boolean(step.keepTurn);
+        if (!keepTurn && room.pendingCompassFlip) {
+          room.turnDirection = (room.turnDirection ?? 1) === 1 ? -1 : 1;
+          room.pendingCompassFlip = false;
+          pushLog(
+            room,
+            "Meja",
+            `Arah giliran dibalik oleh Kompas (${room.turnDirection === -1 ? "↺ berlawanan jarum jam" : "↻ searah jarum jam"}).`,
+            "item"
+          );
+        }
         const dir: 1 | -1 = room.turnDirection ?? 1;
         let cursor = (room.teamCursor ?? 0) % humans.length;
         let nextId: number;
@@ -1083,6 +1168,16 @@ function advancePending(room: InternalRoom): boolean {
       }
       const keepTurn = Boolean(step.keepTurn);
       const shooterAlive = aliveIds.includes(shooterId);
+      if (!keepTurn && room.pendingCompassFlip) {
+        room.turnDirection = (room.turnDirection ?? 1) === 1 ? -1 : 1;
+        room.pendingCompassFlip = false;
+        pushLog(
+          room,
+          "Meja",
+          `Arah giliran dibalik oleh Kompas (${room.turnDirection === -1 ? "↺ berlawanan jarum jam" : "↻ searah jarum jam"}).`,
+          "item"
+        );
+      }
       const dir: 1 | -1 = room.turnDirection ?? 1;
 
       if (room.currentIndex >= room.totalShells) {
@@ -1168,7 +1263,10 @@ export function serializeRoom(
       room.introMeta.blank
     ),
     overcharge: room.overcharge,
+    knifeBonus: Boolean(room.knifeBonus),
     turnDirection: room.turnDirection ?? 1,
+    pendingCompassFlip: Boolean(room.pendingCompassFlip),
+    shellsMystery: Boolean(room.shellsMystery),
     rotationDeg: room.rotationDeg,
     isSpinning: room.isSpinning,
     winnerId: room.winnerId,
@@ -1371,9 +1469,11 @@ export async function createRoom(params: {
   isPublic?: boolean;
   roomMode?: OnlineRoomMode;
   difficulty?: Difficulty;
+  character?: CharacterId;
 }) {
   await cleanupExpired();
   const cleanName = params.hostName.trim().slice(0, 18) || "Host";
+  const hostCharacter = sanitizeCharacter(params.character);
   const maxPlayers = clampMaxPlayers(params.maxPlayers);
   const maxHp = clampHp(params.maxHp);
   const isPublic = params.isPublic !== false;
@@ -1402,7 +1502,7 @@ export async function createRoom(params: {
     maxHp,
     phase: "lobby",
     round: 1,
-    players: [createInitialPlayer(0, cleanName, maxHp, true)],
+    players: [createInitialPlayer(0, cleanName, maxHp, true, false, hostCharacter)],
     tokens: { 0: token },
     activePlayer: 0,
     chambers: makeUnorderedPreviewChambers(1, 2),
@@ -1411,6 +1511,7 @@ export async function createRoom(params: {
     introMeta: { live: 1, blank: 2 },
     spentShells: [],
     overcharge: false,
+    knifeBonus: false,
     turnDirection: 1,
     rotationDeg: 0,
     isSpinning: false,
@@ -1488,7 +1589,8 @@ export type LeaveRoomResult = RoomError | { ok: true };
 
 export async function joinRoom(
   codeRaw: string,
-  playerName: string
+  playerName: string,
+  characterRaw?: unknown
 ): Promise<JoinRoomResult> {
   await cleanupExpired();
   return withRoomTransaction<JoinRoomResult>(codeRaw, (room) => {
@@ -1510,7 +1612,16 @@ export async function joinRoom(
     const cleanName =
       playerName.trim().slice(0, 18) || `Pemain ${humans.length + 1}`;
     const token = crypto.randomBytes(16).toString("hex");
-    room.players.push(createInitialPlayer(playerId, cleanName, room.maxHp, false));
+    room.players.push(
+      createInitialPlayer(
+        playerId,
+        cleanName,
+        room.maxHp,
+        false,
+        false,
+        sanitizeCharacter(characterRaw)
+      )
+    );
     room.tokens[playerId] = token;
     room.updatedAt = Date.now();
     pushLog(room, cleanName, "Bergabung ke room.", "system");
@@ -1842,11 +1953,62 @@ export async function sendRoomEmote(
   });
 }
 
+export async function setPlayerCharacter(
+  codeRaw: string,
+  playerId: number,
+  token: string,
+  characterRaw: unknown
+): Promise<RoomStateResult> {
+  return withRoomTransaction<RoomStateResult>(codeRaw, (room) => {
+    if (!room) {
+      return { result: { error: "Room tidak ditemukan.", status: 404 as const } };
+    }
+    if (room.tokens[playerId] !== token) {
+      return { result: { error: "Autentikasi tidak valid.", status: 403 as const } };
+    }
+    if (room.status !== "waiting") {
+      return {
+        result: {
+          error: "Karakter tidak bisa diganti saat pertandingan berlangsung.",
+          status: 409 as const,
+        },
+      };
+    }
+    const player = room.players.find((p) => p.id === playerId && !p.isDealer);
+    if (!player) {
+      return { result: { error: "Pemain tidak ditemukan.", status: 404 as const } };
+    }
+    player.character = sanitizeCharacter(characterRaw);
+    room.updatedAt = Date.now();
+    return { save: true, result: { state: serializeRoom(room, playerId) } };
+  });
+}
+
 function applyStartMatch(room: InternalRoom) {
-  const humans = getHumanPlayers(room).map((p) =>
-    createInitialPlayer(p.id, p.name, room.maxHp, p.id === room.hostPlayerId, false)
-  );
+  const humans = getHumanPlayers(room).map((p) => {
+    const ch = sanitizeCharacter(p.character);
+    const created = createInitialPlayer(
+      p.id,
+      p.name,
+      room.maxHp,
+      p.id === room.hostPlayerId,
+      false,
+      ch
+    );
+    applyCharacterStartBonuses(created);
+    return created;
+  });
   if (isTeamersRoom(room)) {
+    // Sync Giant bonuses across shared Team HP & Team Rompi charges
+    const giantCount = humans.filter((h) => h.character === "giant").length;
+    if (giantCount > 0) {
+      const teamMaxHp = room.maxHp + 1;
+      for (const h of humans) {
+        h.maxHp = teamMaxHp;
+        h.hp = teamMaxHp;
+        setVestCharges(h, giantCount);
+      }
+    }
     const diff: Difficulty = room.difficulty ?? "sharp";
     const dealerMaxHp = room.maxHp + humans.length;
     const dealer = createInitialPlayer(
@@ -1867,7 +2029,11 @@ function applyStartMatch(room: InternalRoom) {
   room.lastShot = null;
   room.lastEvent = null;
   room.dealerKnownShell = null;
+  room.overcharge = false;
+  room.knifeBonus = false;
   room.turnDirection = 1;
+  room.pendingCompassFlip = false;
+  room.shellsMystery = false;
   room.status = "playing";
   setupRound(room, 1, humans[0].id);
 }

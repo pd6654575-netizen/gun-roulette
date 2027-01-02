@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { sanitizeCharacter } from "@/lib/engine";
 import { createRoom, listPublicRooms } from "@/lib/roomStore";
 import type { Difficulty, OnlineRoomMode } from "@/lib/types";
 
@@ -23,6 +24,7 @@ export async function POST(req: NextRequest) {
       isPublic?: boolean;
       roomMode?: OnlineRoomMode;
       difficulty?: Difficulty;
+      character?: string;
     };
     const roomMode: OnlineRoomMode =
       body.roomMode === "teamers" ? "teamers" : "pvp";
@@ -39,6 +41,7 @@ export async function POST(req: NextRequest) {
       isPublic: body.isPublic !== false,
       roomMode,
       difficulty,
+      character: sanitizeCharacter(body.character),
     });
     return NextResponse.json(result, { status: 201 });
   } catch (err) {

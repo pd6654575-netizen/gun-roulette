@@ -244,16 +244,10 @@ class SoundEngine {
     this.playTone(880, 520, 0.09, "triangle", 0.08, 0.09);
   }
 
-  /** Glassy crystalline chime for Mirror item duplication */
+  /** Glassy crystalline chime for Tactical Mirror duplication */
   public mirror() {
     this.playTone(1046.5, 1568, 0.14, "sine", 0.09, 0);
     this.playTone(1318.5, 2093, 0.18, "triangle", 0.065, 0.06);
-  }
-
-  /** Heavy kevlar latch for Rompi shield activation */
-  public vest() {
-    this.playTone(240, 140, 0.09, "square", 0.09, 0);
-    this.playTone(360, 520, 0.11, "triangle", 0.1, 0.07);
   }
 
   /** Metallic thud when Rompi absorbs 1 LIVE damage */
@@ -261,6 +255,12 @@ class SoundEngine {
     this.playTone(420, 160, 0.12, "triangle", 0.15, 0);
     this.playNoise(0.08, 1800, 0.14, 0, "bandpass", 1.2);
     this.playTone(920, 620, 0.08, "sine", 0.08, 0.06);
+  }
+
+  /** Crisp celebratory chime when Attacker / Defender passive triggers */
+  public passive() {
+    this.playTone(659.25, 987.77, 0.11, "triangle", 0.09, 0);
+    this.playTone(987.77, 1318.5, 0.16, "sine", 0.08, 0.07);
   }
 
   /** Metallic ratchet double-click when locking a player with Borgol */

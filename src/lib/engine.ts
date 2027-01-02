@@ -1,5 +1,7 @@
 import type {
   ChamberState,
+  CharacterDef,
+  CharacterId,
   Difficulty,
   EmoteDef,
   EmoteId,
@@ -9,6 +11,86 @@ import type {
   Shell,
   WalkieIntel,
 } from "./types";
+
+export const ATTACKER_KNIFE_BONUS_CHANCE = 0.1;
+export const DEFENDER_VEST_CHANCE = 0.1;
+
+export const CHARACTER_DEFS: Record<CharacterId, CharacterDef> = {
+  attacker: {
+    id: "attacker",
+    name: "Attacker",
+    shortLabel: "10% +1 DMG",
+    description:
+      "Setelah memakai Pisau, berpeluang 10% menambah +1 damage tambahan (total 3 DMG).",
+    accent: "text-red-300 border-red-500/45 bg-red-500/10",
+  },
+  tactical: {
+    id: "tactical",
+    name: "Tactical",
+    shortLabel: "Mirror Kebal",
+    description:
+      "Mendapatkan 1 Mirror di awal permainan yang tidak dapat dicuri, untuk menyalin 1 item saat ini.",
+    accent: "text-teal-300 border-teal-500/45 bg-teal-500/10",
+  },
+  defender: {
+    id: "defender",
+    name: "Defender",
+    shortLabel: "10% Rompi",
+    description:
+      "Setelah menembakkan diri 2×, berpeluang 10% mendapat Rompi (memblokir +1 damage per Rompi & hilang setelah menahan 1 damage).",
+    accent: "text-sky-300 border-sky-500/45 bg-sky-500/10",
+  },
+  giant: {
+    id: "giant",
+    name: "Giant",
+    shortLabel: "+1 HP & Rompi",
+    description:
+      "Di awal permainan mendapatkan +1 HP tambahan dan 1 Rompi tambahan.",
+    accent: "text-emerald-300 border-emerald-500/45 bg-emerald-500/10",
+  },
+};
+
+export const ALL_CHARACTER_IDS: CharacterId[] = [
+  "attacker",
+  "tactical",
+  "defender",
+  "giant",
+];
+
+export function sanitizeCharacter(raw: unknown): CharacterId {
+  if (
+    raw === "attacker" ||
+    raw === "tactical" ||
+    raw === "defender" ||
+    raw === "giant"
+  ) {
+    return raw;
+  }
+  return "attacker";
+}
+
+export function getVestCharges(player: PlayerState): number {
+  return Math.max(0, Math.round(player.vestCharges ?? 0));
+}
+
+export function setVestCharges(player: PlayerState, charges: number): void {
+  player.vestCharges = Math.max(0, Math.round(charges));
+}
+
+export function applyCharacterStartBonuses(player: PlayerState): void {
+  player.protectedSlots = [];
+  player.selfShots = 0;
+  setVestCharges(player, 0);
+  if (player.isDealer || !player.character) return;
+  if (player.character === "tactical") {
+    player.items = ["mirror"];
+    player.protectedSlots = [0];
+  } else if (player.character === "giant") {
+    player.maxHp += 1;
+    player.hp = player.maxHp;
+    setVestCharges(player, 1);
+  }
+}
 
 export const EMOTE_TTL_MS = 6000;
 
@@ -91,46 +173,40 @@ export const ITEM_DEFS: Record<ItemId, ItemDef> = {
   lighter: {
     id: "lighter",
     name: "Korek Api",
-    shortLabel: "Kunci Slot",
+    shortLabel: "Kunci Item",
     description:
-      "Mengunci 1 slot item lawan secara acak sehingga tidak dapat digunakan sementara (terbuka setelah giliran lawan berakhir).",
+      "Mengunci 1 item secara acak sehingga item tersebut tidak dapat digunakan sementara (terbuka setelah giliran berakhir).",
   },
   bell: {
     id: "bell",
     name: "Lonceng Bel",
-    shortLabel: "Lewati",
+    shortLabel: "Skip +1",
     description:
-      "Melewati giliranmu sendiri tanpa menembak sama sekali, lalu meneruskan giliran ke pemain selanjutnya.",
+      "Melewati giliran kamu sendiri tanpa menembak sama sekali lalu meneruskan ke pemain selanjutnya, sebagai gantinya mendapat +1 item acak tambahan.",
   },
   sunglasses: {
     id: "sunglasses",
     name: "Kacamata Hitam",
-    shortLabel: "+1 Peluru",
+    shortLabel: "+1–2 Peluru",
     description:
-      "Menambahkan 1 peluru acak (LIVE atau BLANK) ke silinder lalu memutar silinder secara acak (jika masih ada ruang < 6).",
+      "Menambahkan 1–2 peluru tambahan (LIVE atau BLANK) lalu silinder diputar secara acak tanpa mengetahui isi peluru Blank atau Live.",
   },
   compass: {
     id: "compass",
     name: "Kompas",
     shortLabel: "Arah",
     description:
-      "Membalik arah urutan giliran pemain di meja setelah giliran pengguna (tersedia saat 3–6 pemain).",
+      "Setelah giliran pengguna selesai, akan membalik arah urutan giliran pemain di meja (tersedia saat 3–6 pemain).",
     minPlayers: 3,
     maxPlayers: 6,
   },
+  /** Exclusive to Tactical character — intentionally excluded from ALL_ITEM_IDS random pool */
   mirror: {
     id: "mirror",
     name: "Mirror",
     shortLabel: "Salin",
     description:
-      "Menyalin 1 item lain yang sedang kamu miliki saat ini (tidak dapat menyalin Mirror).",
-  },
-  vest: {
-    id: "vest",
-    name: "Rompi",
-    shortLabel: "Tameng",
-    description:
-      "Menahan 1 damage dari tembakan LIVE berikutnya (tidak bisa ditimpa selama masih aktif).",
+      "Item khusus Tactical (tidak dapat dicuri): menyalin 1 item lain yang sedang kamu miliki saat ini.",
   },
 };
 
@@ -150,8 +226,6 @@ export const ALL_ITEM_IDS: ItemId[] = [
   "bell",
   "sunglasses",
   "compass",
-  "mirror",
-  "vest",
 ];
 
 export function getAvailableItemPool(playerCount: number): ItemId[] {
@@ -206,7 +280,7 @@ export function generateRoundCylinder(
   };
 }
 
-/** Add 1 random shell (LIVE/BLANK) to remaining cylinder and shuffle all active chambers into slots 0..N-1 */
+/** Add 1-2 random shells (LIVE/BLANK) to remaining cylinder and shuffle all active chambers into slots 0..N-1 */
 export function addRandomShellAndSpin(
   chambers: ChamberState[],
   currentIndex: number,
@@ -214,14 +288,19 @@ export function addRandomShellAndSpin(
 ): {
   chambers: ChamberState[];
   totalShells: number;
-  addedShell: Shell;
+  addedCount: number;
 } | null {
   const active = chambers
     .slice(currentIndex, totalShells)
     .filter((c): c is Shell => c !== "empty");
-  if (active.length >= CYLINDER_SIZE) return null;
-  const addedShell: Shell = Math.random() < 0.5 ? "live" : "blank";
-  const nextActive = shuffle([...active, addedShell]);
+  const roomLeft = CYLINDER_SIZE - active.length;
+  if (roomLeft <= 0) return null;
+  const addedCount = roomLeft >= 2 ? (Math.random() < 0.5 ? 1 : 2) : 1;
+  const extra: Shell[] = [];
+  for (let i = 0; i < addedCount; i++) {
+    extra.push(Math.random() < 0.5 ? "live" : "blank");
+  }
+  const nextActive = shuffle([...active, ...extra]);
   const nextChambers: ChamberState[] = [...nextActive];
   while (nextChambers.length < CYLINDER_SIZE) {
     nextChambers.push("empty");
@@ -229,16 +308,21 @@ export function addRandomShellAndSpin(
   return {
     chambers: nextChambers,
     totalShells: nextActive.length,
-    addedShell,
+    addedCount,
   };
 }
 
-/** Remove an item from a player's hand and shift any lockedSlots indices cleanly */
+/** Remove an item from a player's hand and shift any lockedSlots & protectedSlots indices cleanly */
 export function removeItemAtIndex(player: PlayerState, idx: number): ItemId | null {
   if (idx < 0 || idx >= player.items.length) return null;
   const [removed] = player.items.splice(idx, 1);
   if (player.lockedSlots && player.lockedSlots.length > 0) {
     player.lockedSlots = player.lockedSlots
+      .filter((s) => s !== idx)
+      .map((s) => (s > idx ? s - 1 : s));
+  }
+  if (player.protectedSlots && player.protectedSlots.length > 0) {
+    player.protectedSlots = player.protectedSlots
       .filter((s) => s !== idx)
       .map((s) => (s > idx ? s - 1 : s));
   }
@@ -352,16 +436,20 @@ export function createInitialPlayer(
   name: string,
   maxHp: number,
   ready = false,
-  isDealer = false
+  isDealer = false,
+  character: CharacterId = "attacker"
 ): PlayerState {
   return {
     id,
     name,
+    character: isDealer ? undefined : character,
     hp: maxHp,
     maxHp,
     items: [],
     lockedSlots: [],
-    vestActive: false,
+    protectedSlots: [],
+    vestCharges: 0,
+    selfShots: 0,
     skipped: false,
     eliminated: false,
     ready,
@@ -413,13 +501,11 @@ export function getStealablePlayers(
   players: PlayerState[],
   actorId: number
 ): PlayerState[] {
-  return players.filter(
-    (p) =>
-      p.id !== actorId &&
-      p.hp > 0 &&
-      !p.eliminated &&
-      p.items.some((it) => it !== "gloves")
-  );
+  return players.filter((p) => {
+    if (p.id === actorId || p.hp <= 0 || p.eliminated) return false;
+    const prot = new Set(p.protectedSlots ?? []);
+    return p.items.some((it, idx) => it !== "gloves" && !prot.has(idx));
+  });
 }
 
 export function getHandcuffablePlayers(
@@ -445,7 +531,6 @@ export function isItemDisabledForPlayer(params: {
   }
   if (item === "medicine") return actor.hp >= actor.maxHp;
   if (item === "knife") return overcharge;
-  if (item === "vest") return Boolean(actor.vestActive);
   if (item === "pocket_watch") return remainingTotal < 2;
   if (item === "walkie_talkie") return remainingTotal < 1;
   if (item === "sunglasses") return remainingTotal >= CYLINDER_SIZE;
@@ -491,40 +576,6 @@ export function decideDealerAction(params: {
   const lockedSet = new Set(dealer.lockedSlots ?? []);
   const has = (item: ItemId) =>
     dealer.items.some((it, idx) => it === item && !lockedSet.has(idx));
-
-  // Protect self with Rompi before risky shots
-  if (has("vest") && !dealer.vestActive && difficulty !== "rookie" && (dealer.hp <= 2 || Math.random() < 0.6)) {
-    return { type: "item", item: "vest" };
-  }
-
-  // Copy a strong item with Mirror
-  if (has("mirror") && dealer.items.some((it) => it !== "mirror") && difficulty !== "rookie") {
-    const copyPriority: ItemId[] = [
-      "knife",
-      "vest",
-      "handcuffs",
-      "magnifier",
-      "medicine",
-      "bell",
-      "lighter",
-      "lever",
-      "soda",
-      "sunglasses",
-    ];
-    let bestIdx = -1;
-    let bestRank = 999;
-    dealer.items.forEach((it, idx) => {
-      if (it === "mirror") return;
-      const rank = copyPriority.indexOf(it);
-      if (rank !== -1 && rank < bestRank) {
-        bestRank = rank;
-        bestIdx = idx;
-      }
-    });
-    if (bestIdx !== -1 && Math.random() < 0.7) {
-      return { type: "item", item: "mirror", itemIndex: bestIdx };
-    }
-  }
 
   // Lock rival's random item slot with Korek Api
   const rivalLocked = new Set(rival.lockedSlots ?? []);

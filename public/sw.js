@@ -1,4 +1,4 @@
-const CACHE_NAME = "gun-roulette-v11";
+const CACHE_NAME = "gun-roulette-v12";
 const PRECACHE_URLS = [
   "/",
   "/offline.html",

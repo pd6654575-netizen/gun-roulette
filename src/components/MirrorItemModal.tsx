@@ -28,7 +28,7 @@ export function MirrorItemModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Mirror — Salin Item"
+        aria-label="Mirror Tactical — Salin Item"
         className="brass-card relative w-full max-w-sm rounded-2xl p-5 text-stone-200"
         onClick={(e) => e.stopPropagation()}
       >
@@ -44,7 +44,7 @@ export function MirrorItemModal({
         <div className="flex items-center gap-2 text-teal-300">
           <Copy className="h-5 w-5" />
           <h3 className="font-display text-lg font-bold tracking-wide text-amber-100">
-            Mirror
+            Mirror (Tactical)
           </h3>
         </div>
         <p className="mt-1 text-xs text-stone-400">

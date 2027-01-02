@@ -54,8 +54,8 @@ const SLIDES: TourSlide[] = [
     title: "8 Slot Alat (4 Kiri · 4 Kanan)",
     body: "Tiap ronde baru, semua pemain aktif mendapat 2 alat acak. Tersedia 15 alat taktis:",
     bullets: [
-      "Pisau (2× DMG) · Rompi (−1 DMG LIVE) · Kaca Pembesar · Minum Soda · Obat · Tuas (balik LIVE ↔ BLANK) · Jam Saku · Walkie Talkie.",
-      "Sarung Tangan (ambil, kecuali Sarung Tangan) · Mirror (salin item) · Korek Api (kunci 1 slot lawan) · Lonceng Bel (lewati giliran) · Kacamata Hitam (+1 peluru & putar) · Kompas (balik arah, 3–6P) · Borgol (10%).",
+      "Pisau (2× DMG) · Kaca Pembesar · Minum Soda · Obat · Tuas (balik LIVE ↔ BLANK) · Jam Saku · Walkie Talkie.",
+      "Sarung Tangan (ambil, kecuali Sarung Tangan) · Korek Api (kunci 1 item acak) · Lonceng Bel (lewati giliran +1 item) · Kacamata Hitam (+1–2 peluru & putar rahasia) · Kompas (balik arah setelah giliran, 3–6P) · Borgol (10%).",
     ],
     icon: Layers,
   },

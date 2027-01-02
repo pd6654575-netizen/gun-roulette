@@ -31,9 +31,12 @@ import {
 import {
   addRandomShellAndSpin,
   ALL_EMOTE_IDS,
+  applyCharacterStartBonuses,
+  ATTACKER_KNIFE_BONUS_CHANCE,
   createInitialPlayer,
   dealItems,
   decideDealerAction,
+  DEFENDER_VEST_CHANCE,
   EMOTE_DEFS,
   EMOTE_TTL_MS,
   generateRoundCylinder,
@@ -43,6 +46,7 @@ import {
   getNextAlivePlayerId,
   getRemainingCounts,
   getStealablePlayers,
+  getVestCharges,
   invertRemainingShells,
   isItemDisabledForPlayer,
   ITEM_DEFS,
@@ -50,11 +54,13 @@ import {
   pickRandomRemainingShell,
   removeItemAtIndex,
   respinRemaining,
+  setVestCharges,
 } from "@/lib/engine";
 import { sound } from "@/lib/sound";
 import type {
   CalloutState,
   ChamberState,
+  CharacterId,
   Difficulty,
   EmoteId,
   GameMode,
@@ -69,6 +75,7 @@ import type {
   ShotVisual,
   WalkieIntel,
 } from "@/lib/types";
+import { CharacterBadge, CharacterPicker } from "./CharacterPicker";
 import { HandcuffModal } from "./HandcuffModal";
 import { ITEM_ICON, ItemRack } from "./ItemRack";
 import { MainMenu } from "./MainMenu";
@@ -271,7 +278,10 @@ export function GunRouletteGame() {
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [spentShells, setSpentShells] = useState<Shell[]>([]);
   const [overcharge, setOvercharge] = useState<boolean>(false);
+  const [knifeBonus, setKnifeBonus] = useState<boolean>(false);
   const [turnDirection, setTurnDirection] = useState<1 | -1>(1);
+  const [pendingCompassFlip, setPendingCompassFlip] = useState<boolean>(false);
+  const [shellsMystery, setShellsMystery] = useState<boolean>(false);
   const [winnerId, setWinnerId] = useState<number | null>(null);
   const [introMeta, setIntroMeta] = useState<{ live: number; blank: number }>({
     live: 1,
@@ -290,6 +300,7 @@ export function GunRouletteGame() {
   const [handcuffModalOpen, setHandcuffModalOpen] = useState<boolean>(false);
   const [mirrorModalOpen, setMirrorModalOpen] = useState<boolean>(false);
   const mirrorSlotRef = useRef<number | undefined>(undefined);
+  const baseHpRef = useRef<number>(4);
   const [privatePeekModal, setPrivatePeekModal] = useState<{
     playerName: string;
     title: string;
@@ -477,7 +488,7 @@ export function GunRouletteGame() {
         else if (kind === "sunglasses") sound.sunglasses();
         else if (kind === "compass") sound.compass();
         else if (kind === "mirror") sound.mirror();
-        else if (kind === "vest") sound.vest();
+        else if (kind === "armor_block") sound.armorBlock();
         else if (kind === "spin" && !snap.isSpinning) sound.spin();
       }
 
@@ -674,9 +685,10 @@ export function GunRouletteGame() {
       setCurrentIndex(0);
       setSpentShells([]);
       setOvercharge(false);
+      setKnifeBonus(false);
+      setShellsMystery(false);
       setPrivatePeekModal(null);
       setStealModalOpen(false);
-      setMirrorModalOpen(false);
       setSoloPeekedShell(null);
       setSoloWalkieIntel(null);
       setDealerKnownShell(null);
@@ -711,9 +723,15 @@ export function GunRouletteGame() {
   );
 
   const startLocalMatch = useCallback(
-    (config: { maxHp: number; playerCount: number; playerNames: string[] }) => {
+    (config: {
+      maxHp: number;
+      playerCount: number;
+      playerNames: string[];
+      playerCharacters: CharacterId[];
+    }) => {
       clearTimers();
       dealerBusyRef.current = false;
+      baseHpRef.current = config.maxHp;
       saveSession(null);
       setOnlineSession(null);
       setOnlineRoom(null);
@@ -726,17 +744,23 @@ export function GunRouletteGame() {
       setShotVisual(null);
       setCallout(null);
       setTurnDirection(1);
+      setKnifeBonus(false);
       setSelectedTargetId(null);
 
       const created: PlayerState[] = Array.from(
         { length: config.playerCount },
-        (_, i) =>
-          createInitialPlayer(
+        (_, i) => {
+          const p = createInitialPlayer(
             i,
             config.playerNames[i] ?? `Pemain ${i + 1}`,
             config.maxHp,
-            true
-          )
+            true,
+            false,
+            config.playerCharacters[i] ?? "attacker"
+          );
+          applyCharacterStartBonuses(p);
+          return p;
+        }
       );
 
       beginLocalRound(1, created, 0, "local");
@@ -745,9 +769,14 @@ export function GunRouletteGame() {
   );
 
   const startDealerMatch = useCallback(
-    (config: { maxHp: number; difficulty: Difficulty }) => {
+    (config: {
+      maxHp: number;
+      difficulty: Difficulty;
+      character: CharacterId;
+    }) => {
       clearTimers();
       dealerBusyRef.current = false;
+      baseHpRef.current = config.maxHp;
       saveSession(null);
       setOnlineSession(null);
       setOnlineRoom(null);
@@ -761,10 +790,20 @@ export function GunRouletteGame() {
       setShotVisual(null);
       setCallout(null);
       setTurnDirection(1);
+      setKnifeBonus(false);
       setSelectedTargetId(null);
 
+      const you = createInitialPlayer(
+        0,
+        "Kamu",
+        config.maxHp,
+        true,
+        false,
+        config.character
+      );
+      applyCharacterStartBonuses(you);
       const created: PlayerState[] = [
-        createInitialPlayer(0, "Kamu", config.maxHp, true, false),
+        you,
         createInitialPlayer(
           1,
           `Dealer (${DEALER_LABELS[config.difficulty]})`,
@@ -785,10 +824,12 @@ export function GunRouletteGame() {
       difficulty: Difficulty;
       playerCount: number;
       playerNames: string[];
+      playerCharacters: CharacterId[];
     }) => {
       clearTimers();
       dealerBusyRef.current = false;
       teamCursorRef.current = 0;
+      baseHpRef.current = config.teamMaxHp;
       saveSession(null);
       setOnlineSession(null);
       setOnlineRoom(null);
@@ -801,19 +842,34 @@ export function GunRouletteGame() {
       setLogs([]);
       setShotVisual(null);
       setCallout(null);
+      setKnifeBonus(false);
       setSelectedTargetId(config.playerCount);
 
       const teamPlayers: PlayerState[] = Array.from(
         { length: config.playerCount },
-        (_, i) =>
-          createInitialPlayer(
+        (_, i) => {
+          const p = createInitialPlayer(
             i,
             config.playerNames[i] ?? `Pemain ${i + 1}`,
             config.teamMaxHp,
             true,
-            false
-          )
+            false,
+            config.playerCharacters[i] ?? "attacker"
+          );
+          applyCharacterStartBonuses(p);
+          return p;
+        }
       );
+      // Sync Giant bonuses across shared Team HP & Team Rompi charges
+      const giantCount = teamPlayers.filter((p) => p.character === "giant").length;
+      if (giantCount > 0) {
+        const teamHp = config.teamMaxHp + 1;
+        for (const p of teamPlayers) {
+          p.maxHp = teamHp;
+          p.hp = teamHp;
+          setVestCharges(p, giantCount);
+        }
+      }
       // Dealer gets +2/3/4/5/6 bonus HP based on 2/3/4/5/6 team players
       const dealerMaxHp = config.teamMaxHp + config.playerCount;
       const dealer = createInitialPlayer(
@@ -908,7 +964,8 @@ export function GunRouletteGame() {
     setPrivatePeekModal(null);
     setStealModalOpen(false);
     setHandcuffModalOpen(false);
-    setMirrorModalOpen(false);
+    setPendingCompassFlip(false);
+    setShellsMystery(false);
     setMobileDrawer(null);
     setUnreadChat(0);
     setShotVisual(null);
@@ -927,6 +984,7 @@ export function GunRouletteGame() {
       isPublic: boolean;
       roomMode: OnlineRoomMode;
       difficulty: Difficulty;
+      character: CharacterId;
     }): Promise<string | null> => {
       try {
         const res = await fetch("/api/rooms", {
@@ -971,14 +1029,21 @@ export function GunRouletteGame() {
   );
 
   const handleJoinOnline = useCallback(
-    async (config: { code: string; playerName: string }): Promise<string | null> => {
+    async (config: {
+      code: string;
+      playerName: string;
+      character: CharacterId;
+    }): Promise<string | null> => {
       try {
         const res = await fetch(
           `/api/rooms/${encodeURIComponent(config.code)}/join`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ playerName: config.playerName }),
+            body: JSON.stringify({
+              playerName: config.playerName,
+              character: config.character,
+            }),
           }
         );
         const data = (await res.json()) as {
@@ -1076,9 +1141,16 @@ export function GunRouletteGame() {
   const viewCurrentIndex = isOnline ? onlineRoom.currentIndex : currentIndex;
   const viewSpentShells = isOnline ? onlineRoom.spentShells : spentShells;
   const viewOvercharge = isOnline ? onlineRoom.overcharge : overcharge;
+  const viewKnifeBonus = isOnline ? Boolean(onlineRoom.knifeBonus) : knifeBonus;
   const viewTurnDirection: 1 | -1 = isOnline
     ? onlineRoom.turnDirection ?? 1
     : turnDirection;
+  const viewPendingCompass = isOnline
+    ? Boolean(onlineRoom.pendingCompassFlip)
+    : pendingCompassFlip;
+  const viewShellsMystery = isOnline
+    ? Boolean(onlineRoom.shellsMystery)
+    : shellsMystery;
   const viewRotationDeg = isOnline ? onlineRoom.rotationDeg : rotationDeg;
   const viewIsSpinning = isOnline ? onlineRoom.isSpinning : isSpinning;
   const viewWinnerId = isOnline ? onlineRoom.winnerId : winnerId;
@@ -1231,6 +1303,19 @@ export function GunRouletteGame() {
         const wDealer = workingPlayers.find((p) => p.isDealer)!;
         const wHumans = workingPlayers.filter((p) => !p.isDealer);
 
+        let effectiveDir: 1 | -1 = turnDirection;
+        if (!keepTurn && pendingCompassFlip) {
+          effectiveDir = turnDirection === 1 ? -1 : 1;
+          setTurnDirection(effectiveDir);
+          setPendingCompassFlip(false);
+          addLog(
+            currentRound,
+            "Meja",
+            `Arah giliran dibalik oleh Kompas (${effectiveDir === -1 ? "↺ berlawanan jarum jam" : "↻ searah jarum jam"}).`,
+            "item"
+          );
+        }
+
         let nextId: number;
         if (keepTurn) {
           nextId = shooterId;
@@ -1245,7 +1330,7 @@ export function GunRouletteGame() {
             triggerCallout(`${candidate.name} TER-SKIP!`, "warn");
             addLog(currentRound, candidate.name, "Giliran dilewati (Borgol).", "warn");
             teamCursorRef.current =
-              (teamCursorRef.current + turnDirection + wHumans.length) %
+              (teamCursorRef.current + effectiveDir + wHumans.length) %
               wHumans.length;
             candidate = wHumans[teamCursorRef.current % wHumans.length];
           }
@@ -1253,7 +1338,7 @@ export function GunRouletteGame() {
         } else {
           // After Team Member -> advance team cursor, then Dealer
           teamCursorRef.current =
-            (teamCursorRef.current + turnDirection + wHumans.length) %
+            (teamCursorRef.current + effectiveDir + wHumans.length) %
             wHumans.length;
           if (wDealer.skipped) {
             wDealer.skipped = false;
@@ -1306,11 +1391,24 @@ export function GunRouletteGame() {
         setPlayers([...cloned]);
       }
 
+      let effectiveDir: 1 | -1 = turnDirection;
+      if (!keepTurn && pendingCompassFlip) {
+        effectiveDir = turnDirection === 1 ? -1 : 1;
+        setTurnDirection(effectiveDir);
+        setPendingCompassFlip(false);
+        addLog(
+          currentRound,
+          "Meja",
+          `Arah giliran dibalik oleh Kompas (${effectiveDir === -1 ? "↺ berlawanan jarum jam" : "↻ searah jarum jam"}).`,
+          "item"
+        );
+      }
+
       if (nextIdx >= currentTotal) {
         const starter =
           keepTurn && shooterAlive
             ? shooterId
-            : getNextAlivePlayerId(cloned, shooterId, turnDirection);
+            : getNextAlivePlayerId(cloned, shooterId, effectiveDir);
         addLog(currentRound, "Meja", "Silinder kosong — memuat ronde baru...", "system");
         schedule(() => {
           beginLocalRound(currentRound + 1, cloned, starter, mode);
@@ -1324,7 +1422,7 @@ export function GunRouletteGame() {
         return;
       }
 
-      let nextId = getNextAlivePlayerId(cloned, shooterId, turnDirection);
+      let nextId = getNextAlivePlayerId(cloned, shooterId, effectiveDir);
       let guard = 0;
       while (guard < cloned.length) {
         guard += 1;
@@ -1334,7 +1432,7 @@ export function GunRouletteGame() {
           setPlayers([...cloned]);
           triggerCallout(`${cand.name} TER-SKIP!`, "warn");
           addLog(currentRound, cand.name, "Giliran dilewati (Borgol).", "warn");
-          nextId = getNextAlivePlayerId(cloned, nextId, turnDirection);
+          nextId = getNextAlivePlayerId(cloned, nextId, effectiveDir);
           continue;
         }
         break;
@@ -1343,7 +1441,7 @@ export function GunRouletteGame() {
       setActivePlayer(nextId);
       setPhase("playing");
     },
-    [addLog, beginLocalRound, mode, schedule, triggerCallout, turnDirection]
+    [addLog, beginLocalRound, mode, pendingCompassFlip, schedule, triggerCallout, turnDirection]
   );
 
   const executeLocalShot = useCallback(
@@ -1357,9 +1455,16 @@ export function GunRouletteGame() {
       if (!targetObj || targetObj.hp <= 0 || targetObj.eliminated) return;
 
       const isSelf = targetPlayerId === shooterId;
-      const rawDmg = shell === "live" ? (overcharge ? 2 : 1) : 0;
-      let absorbedByVest = false;
+      const rawDmg =
+        shell === "live"
+          ? overcharge
+            ? knifeBonus
+              ? 3
+              : 2
+            : 1
+          : 0;
       let dmg = rawDmg;
+      let absorbedByVest = false;
 
       setPhase("resolving");
       setPrivatePeekModal(null);
@@ -1377,16 +1482,40 @@ export function GunRouletteGame() {
       const target = nextPlayers.find((p) => p.id === targetPlayerId)!;
       shooter.stats.shotsFired += 1;
 
+      // Defender passive: every 2 self-shots (LIVE or BLANK), 10% chance to gain +1 Rompi
+      let defenderProcced = false;
+      if (isSelf && !shooter.isDealer && shooter.character === "defender") {
+        shooter.selfShots = (shooter.selfShots ?? 0) + 1;
+        if (shooter.selfShots % 2 === 0 && Math.random() < DEFENDER_VEST_CHANCE) {
+          defenderProcced = true;
+          sound.passive();
+          if (mode === "teamers") {
+            for (const p of nextPlayers) {
+              if (!p.isDealer) setVestCharges(p, getVestCharges(p) + 1);
+            }
+          } else {
+            setVestCharges(shooter, getVestCharges(shooter) + 1);
+          }
+          addLog(
+            round,
+            shooter.name,
+            "Pasif Defender aktif! Mendapat +1 Rompi (menahan 1 damage LIVE).",
+            "item"
+          );
+        }
+      }
+
       if (shell === "live") {
-        if (target.vestActive) {
+        const vestCharges = getVestCharges(target);
+        if (vestCharges > 0) {
           absorbedByVest = true;
           dmg = Math.max(0, rawDmg - 1);
           if (mode === "teamers" && !target.isDealer) {
             for (const p of nextPlayers) {
-              if (!p.isDealer) p.vestActive = false;
+              if (!p.isDealer) setVestCharges(p, Math.max(0, vestCharges - 1));
             }
           } else {
-            target.vestActive = false;
+            setVestCharges(target, vestCharges - 1);
           }
         }
         if (dmg > 0) {
@@ -1421,7 +1550,9 @@ export function GunRouletteGame() {
               ? "ROMPI MENAHAN! 0 DMG"
               : `ROMPI −1 DMG! Sisa −${dmg} HP`
             : overcharge
-              ? `LIVE! −${dmg} HP (2×)`
+              ? knifeBonus
+                ? `LIVE! −${dmg} HP (3×)`
+                : `LIVE! −${dmg} HP (2×)`
               : `LIVE! −${dmg} HP`,
           absorbedByVest && dmg === 0 ? "item" : "live"
         );
@@ -1444,7 +1575,14 @@ export function GunRouletteGame() {
       } else {
         if (isSelf) shooter.stats.blanksSurvived += 1;
         sound.blank();
-        triggerCallout(isSelf ? "BLANK! +1 GILIRAN" : "BLANK!", "blank");
+        triggerCallout(
+          defenderProcced
+            ? "BLANK! +1 GILIRAN & +1 ROMPI"
+            : isSelf
+              ? "BLANK! +1 GILIRAN"
+              : "BLANK!",
+          defenderProcced ? "item" : "blank"
+        );
         addLog(
           round,
           shooter.name,
@@ -1465,6 +1603,7 @@ export function GunRouletteGame() {
 
       setPlayers(nextPlayers);
       setOvercharge(false);
+      setKnifeBonus(false);
 
       const nextIdx = currentIndex + 1;
       setSpentShells((prev) => [...prev, shell]);
@@ -1557,11 +1696,32 @@ export function GunRouletteGame() {
 
       if (item === "knife") {
         if (overcharge) return;
-        sound.knife();
+        let bonus = false;
+        if (!actor.isDealer && actor.character === "attacker") {
+          if (Math.random() < ATTACKER_KNIFE_BONUS_CHANCE) {
+            bonus = true;
+            setKnifeBonus(true);
+            sound.passive();
+          } else {
+            sound.knife();
+          }
+        } else {
+          sound.knife();
+        }
         setOvercharge(true);
         setPlayers(nextPlayers);
-        triggerCallout("PISAU! 2× DMG", "item");
-        addLog(round, actor.name, "Memakai Pisau (tembakan LIVE berikutnya 2 DMG).", "item");
+        triggerCallout(
+          bonus ? "ATTACKER! +1 DMG (3×)" : "PISAU! 2× DMG",
+          "item"
+        );
+        addLog(
+          round,
+          actor.name,
+          bonus
+            ? "Memakai Pisau → Pasif Attacker aktif! (+1 DMG tambahan, total 3 DMG)."
+            : "Memakai Pisau (tembakan LIVE berikutnya 2 DMG).",
+          "item"
+        );
         if (mode === "tutorial" && tutorialStep === 2) {
           setTutorialStep(3);
         }
@@ -1634,14 +1794,18 @@ export function GunRouletteGame() {
         }, 780);
       } else if (item === "gloves") {
         const victim = stealTarget
-          ? nextPlayers.find(
-              (p) =>
-                p.id === stealTarget.targetPlayerId &&
-                p.id !== actorId &&
-                p.hp > 0 &&
-                !p.eliminated &&
-                p.items.some((it) => it !== "gloves")
-            )
+          ? nextPlayers.find((p) => {
+              if (
+                p.id !== stealTarget.targetPlayerId ||
+                p.id === actorId ||
+                p.hp <= 0 ||
+                p.eliminated
+              ) {
+                return false;
+              }
+              const prot = new Set(p.protectedSlots ?? []);
+              return p.items.some((it, idx) => it !== "gloves" && !prot.has(idx));
+            })
           : getStealablePlayers(nextPlayers, actorId)[0];
         if (!victim) return;
         const stealIdx =
@@ -1804,14 +1968,25 @@ export function GunRouletteGame() {
           "warn"
         );
       } else if (item === "bell") {
+        const beforeLen = actor.items.length;
+        actor.items = dealItems(actor.items, nextPlayers.length, 1);
+        const gained =
+          actor.items.length > beforeLen ? actor.items[actor.items.length - 1] : null;
         sound.bell();
         setPlayers(nextPlayers);
         setPhase("resolving");
-        triggerCallout(`${actor.name} LEWAT GILIRAN`, "warn");
+        triggerCallout(
+          gained
+            ? `${actor.name} LEWAT · +1 ${ITEM_DEFS[gained].name.toUpperCase()}`
+            : `${actor.name} LEWAT GILIRAN`,
+          "warn"
+        );
         addLog(
           round,
           actor.name,
-          "Membunyikan Lonceng Bel (melewati giliran sendiri tanpa menembak).",
+          gained
+            ? `Membunyikan Lonceng Bel (lewat giliran tanpa menembak, +1 item acak: ${ITEM_DEFS[gained].name}).`
+            : "Membunyikan Lonceng Bel (melewati giliran sendiri tanpa menembak).",
           "warn"
         );
         schedule(() => {
@@ -1831,6 +2006,7 @@ export function GunRouletteGame() {
         setChambers(res.chambers);
         setTotalShells(res.totalShells);
         setCurrentIndex(0);
+        setShellsMystery(true);
         setPrivatePeekModal(null);
         setSoloPeekedShell(null);
         setSoloWalkieIntel(null);
@@ -1839,11 +2015,11 @@ export function GunRouletteGame() {
         setPhase("resolving");
         setIsSpinning(true);
         setRotationDeg((prev) => prev - 720);
-        triggerCallout("KACAMATA HITAM! +1 PELURU", "item");
+        triggerCallout(`KACAMATA HITAM! +${res.addedCount} PELURU`, "item");
         addLog(
           round,
           actor.name,
-          "Memakai Kacamata Hitam (+1 peluru acak & silinder diputar ulang).",
+          `Memakai Kacamata Hitam (+${res.addedCount} peluru acak & silinder diputar — isi LIVE/BLANK dirahasiakan!).`,
           "item"
         );
         schedule(() => {
@@ -1851,78 +2027,17 @@ export function GunRouletteGame() {
           setPhase("playing");
         }, 1050);
       } else if (item === "compass") {
-        const nextDir: 1 | -1 = turnDirection === 1 ? -1 : 1;
+        if (pendingCompassFlip) return;
         sound.compass();
-        setTurnDirection(nextDir);
+        setPendingCompassFlip(true);
         setPlayers(nextPlayers);
-        triggerCallout(
-          nextDir === -1 ? "KOMPAS! ARAH ↺ TERBALIK" : "KOMPAS! ARAH ↻ NORMAL",
-          "item"
-        );
+        triggerCallout("KOMPAS SIAP! ARAH DIBALIK SETELAH GILIRAN", "item");
         addLog(
           round,
           actor.name,
-          `Memakai Kompas → arah giliran dibalik (${
-            nextDir === -1 ? "berlawanan jarum jam" : "searah jarum jam"
-          }).`,
+          "Memakai Kompas → arah urutan giliran akan dibalik setelah giliran ini selesai.",
           "item"
         );
-      } else if (item === "mirror") {
-        const copyCandidates = actor.items.filter((it) => it !== "mirror");
-        if (copyCandidates.length === 0) return;
-        let chosen: ItemId | undefined;
-        if (stealTarget) {
-          const adjIdx =
-            stealTarget.itemIndex > idxInHand
-              ? stealTarget.itemIndex - 1
-              : stealTarget.itemIndex;
-          if (
-            adjIdx >= 0 &&
-            adjIdx < actor.items.length &&
-            actor.items[adjIdx] !== "mirror"
-          ) {
-            chosen = actor.items[adjIdx];
-          }
-        }
-        chosen = chosen ?? copyCandidates[0];
-        actor.items.push(chosen);
-        sound.mirror();
-        setPlayers(nextPlayers);
-        triggerCallout(
-          `MIRROR! SALIN ${ITEM_DEFS[chosen].name.toUpperCase()}`,
-          "item"
-        );
-        addLog(
-          round,
-          actor.name,
-          `Memakai Mirror → menyalin ${ITEM_DEFS[chosen].name}.`,
-          "item"
-        );
-      } else if (item === "vest") {
-        if (actor.vestActive) return;
-        sound.vest();
-        if (mode === "teamers" && !actor.isDealer) {
-          for (const p of nextPlayers) {
-            if (!p.isDealer) p.vestActive = true;
-          }
-          triggerCallout("ROMPI TIM AKTIF! (−1 DMG)", "item");
-          addLog(
-            round,
-            actor.name,
-            "Memakai Rompi (menahan 1 damage LIVE berikutnya untuk tim).",
-            "item"
-          );
-        } else {
-          actor.vestActive = true;
-          triggerCallout("ROMPI AKTIF! (−1 DMG)", "item");
-          addLog(
-            round,
-            actor.name,
-            "Memakai Rompi (menahan 1 damage LIVE berikutnya).",
-            "item"
-          );
-        }
-        setPlayers(nextPlayers);
       }
     },
     [
@@ -1934,13 +2049,13 @@ export function GunRouletteGame() {
       finishLocalTurn,
       mode,
       overcharge,
+      pendingCompassFlip,
       phase,
       players,
       round,
       schedule,
       totalShells,
       triggerCallout,
-      turnDirection,
       tutorialStep,
     ]
   );
@@ -1961,7 +2076,7 @@ export function GunRouletteGame() {
   const handleUseItem = useCallback(
     (item: ItemId, slotIndex: number) => {
       if (item === "knife" && viewOvercharge) return;
-      if (item === "vest" && bottomPlayer.vestActive) return;
+      if (item === "compass" && viewPendingCompass) return;
       if (item === "gloves") {
         setStealModalOpen(true);
         return;
@@ -2035,12 +2150,12 @@ export function GunRouletteGame() {
     [
       bottomPlayer.id,
       bottomPlayer.items,
-      bottomPlayer.vestActive,
       executeLocalItem,
       isOnline,
       isTeamersActive,
       postOnline,
       viewOvercharge,
+      viewPendingCompass,
       viewPlayers,
     ]
   );
@@ -2126,9 +2241,31 @@ export function GunRouletteGame() {
     setShotVisual(null);
     setCallout(null);
     setTurnDirection(1);
-    const resetPlayers = players.map((p) =>
-      createInitialPlayer(p.id, p.name, p.maxHp, true, p.isDealer)
-    );
+    setKnifeBonus(false);
+    const resetPlayers = players.map((p) => {
+      const created = createInitialPlayer(
+        p.id,
+        p.name,
+        p.isDealer ? p.maxHp : baseHpRef.current,
+        true,
+        p.isDealer,
+        p.character ?? "attacker"
+      );
+      applyCharacterStartBonuses(created);
+      return created;
+    });
+    if (mode === "teamers") {
+      const humans = resetPlayers.filter((p) => !p.isDealer);
+      const giantCount = humans.filter((p) => p.character === "giant").length;
+      if (giantCount > 0) {
+        const teamHp = baseHpRef.current + 1;
+        for (const p of humans) {
+          p.maxHp = teamHp;
+          p.hp = teamHp;
+          setVestCharges(p, giantCount);
+        }
+      }
+    }
     beginLocalRound(1, resetPlayers, 0, mode);
   }, [beginLocalRound, clearTimers, isOnline, mode, players, postOnline, startTutorialMatch]);
 
@@ -2224,7 +2361,6 @@ export function GunRouletteGame() {
         setPrivatePeekModal(null);
         setStealModalOpen(false);
         setHandcuffModalOpen(false);
-        setMirrorModalOpen(false);
         setMobileDrawer(null);
         return;
       }
@@ -2580,6 +2716,7 @@ export function GunRouletteGame() {
                         <span className="truncate text-sm font-semibold text-stone-100">
                           {p.name}
                         </span>
+                        <CharacterBadge character={p.character} compact />
                         <EmoteBubble emote={activeEmotesMap[p.id]} />
                         {isMe && (
                           <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] text-amber-200">
@@ -2625,6 +2762,18 @@ export function GunRouletteGame() {
                     </div>
                   );
                 })}
+              </div>
+
+              {/* Live Character selector in Waiting Room */}
+              <div className="mt-3 rounded-xl border border-stone-800/80 bg-black/30 p-3">
+                <div className="mb-2 font-mono text-[10px] uppercase tracking-[0.16em] text-stone-400">
+                  Karakter Kamu
+                </div>
+                <CharacterPicker
+                  value={meInOnline?.character ?? "attacker"}
+                  onChange={(ch) => void postOnline("character", { character: ch })}
+                  compact
+                />
               </div>
 
               {/* Quick Emotes in Lobby */}
@@ -2763,6 +2912,7 @@ export function GunRouletteGame() {
                   showOddsHint={showOddsHint}
                   onToggleOddsHint={() => setShowOddsHint((v) => !v)}
                   roomCode={isOnline ? onlineRoom.code : undefined}
+                  shellsMystery={viewShellsMystery}
                 />
               </div>
               {isOnline && (
@@ -2851,7 +3001,16 @@ export function GunRouletteGame() {
                             <span className="truncate text-[11px] font-bold text-stone-100 md:text-sm">
                               {opp.name}
                             </span>
+                            <CharacterBadge character={opp.character} compact />
                             <EmoteBubble emote={activeEmotesMap[opp.id]} compact />
+                            {getVestCharges(opp) > 0 && (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-sky-200 uppercase md:px-1.5 md:text-[9px]">
+                                <Shield className="h-2.5 w-2.5" />
+                                {getVestCharges(opp) > 1
+                                  ? `×${getVestCharges(opp)}`
+                                  : "Rompi"}
+                              </span>
+                            )}
                             {(opp.eliminated || opp.hp <= 0) && (
                               <span className="rounded bg-stone-800 px-1 py-0.5 font-mono text-[8px] text-stone-400 uppercase md:px-1.5 md:text-[9px]">
                                 KO
@@ -2862,11 +3021,6 @@ export function GunRouletteGame() {
                                 Skip
                               </span>
                             )}
-                            {opp.vestActive && (
-                              <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-sky-200 uppercase md:px-1.5 md:text-[9px]">
-                                <Shield className="h-2.5 w-2.5" /> Rompi
-                              </span>
-                            )}
                             {isTargeted && (
                               <span className="rounded bg-red-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-red-200 uppercase md:px-1.5 md:text-[9px]">
                                 Target
@@ -2874,7 +3028,7 @@ export function GunRouletteGame() {
                             )}
                             {isTurn && viewOvercharge && (
                               <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-amber-200 md:px-1.5 md:text-[9px]">
-                                <Zap className="h-2.5 w-2.5" /> 2×
+                                <Zap className="h-2.5 w-2.5" /> {viewKnifeBonus ? "3×" : "2×"}
                               </span>
                             )}
                           </div>
@@ -2933,6 +3087,7 @@ export function GunRouletteGame() {
                       <ItemRack
                         items={opp.items}
                         lockedSlots={opp.lockedSlots}
+                        protectedSlots={opp.protectedSlots}
                         canAct={false}
                         onUseItem={() => {}}
                         isItemDisabled={() => true}
@@ -2967,6 +3122,7 @@ export function GunRouletteGame() {
                         {tm.name}
                         {isMe ? " (Kamu)" : ""}
                       </span>
+                      <CharacterBadge character={tm.character} compact />
                       <EmoteBubble emote={activeEmotesMap[tm.id]} compact />
                       {tm.skipped && (
                         <span className="text-[8px] text-orange-300 uppercase">
@@ -3003,6 +3159,11 @@ export function GunRouletteGame() {
                 </div>
               )}
 
+              {viewPendingCompass && (
+                <div className="mb-1 inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-950/60 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                  <span>Kompas Siap — Arah Dibalik Setelah Giliran</span>
+                </div>
+              )}
               {viewTurnDirection === -1 && (
                 <div className="mb-1 inline-flex items-center gap-1 rounded-full border border-rose-400/45 bg-rose-950/60 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-rose-200">
                   <span>↺ Arah Giliran Terbalik</span>
@@ -3191,9 +3352,10 @@ export function GunRouletteGame() {
               <ItemRack
                 items={bottomPlayer.items}
                 lockedSlots={bottomPlayer.lockedSlots}
+                protectedSlots={bottomPlayer.protectedSlots}
                 canAct={humanCanAct && bottomPlayer.id === viewActiveId}
                 knifeActive={viewOvercharge && viewActiveId === bottomPlayer.id}
-                vestActive={Boolean(bottomPlayer.vestActive)}
+                compassPending={viewPendingCompass && viewActiveId === bottomPlayer.id}
                 onUseItem={handleUseItem}
                 isItemDisabled={(item, slotIndex) => {
                   if (mode === "tutorial") {
@@ -3244,20 +3406,24 @@ export function GunRouletteGame() {
                         <span className="truncate text-xs font-bold text-stone-100">
                           {bottomPlayer.name}
                         </span>
+                        <CharacterBadge character={bottomPlayer.character} compact />
                         <EmoteBubble emote={activeEmotesMap[bottomPlayer.id]} compact />
+                        {getVestCharges(bottomPlayer) > 0 && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-sky-200 uppercase">
+                            <Shield className="h-2.5 w-2.5" />
+                            {getVestCharges(bottomPlayer) > 1
+                              ? `×${getVestCharges(bottomPlayer)}`
+                              : ""}
+                          </span>
+                        )}
                         {bottomPlayer.skipped && (
                           <span className="rounded bg-orange-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-orange-300 uppercase">
                             Skip
                           </span>
                         )}
-                        {bottomPlayer.vestActive && (
-                          <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-sky-200 uppercase">
-                            <Shield className="h-2.5 w-2.5" />
-                          </span>
-                        )}
                         {viewActiveId === bottomPlayer.id && viewOvercharge && (
                           <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-amber-200">
-                            <Zap className="h-2.5 w-2.5" /> 2×
+                            <Zap className="h-2.5 w-2.5" /> {viewKnifeBonus ? "3×" : "2×"}
                           </span>
                         )}
                       </div>
@@ -3295,7 +3461,16 @@ export function GunRouletteGame() {
                       <span className="max-w-[140px] truncate text-sm font-bold text-stone-100">
                         {bottomPlayer.name}
                       </span>
+                      <CharacterBadge character={bottomPlayer.character} />
                       <EmoteBubble emote={activeEmotesMap[bottomPlayer.id]} />
+                      {getVestCharges(bottomPlayer) > 0 && (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-sky-200 uppercase">
+                          <Shield className="h-2.5 w-2.5" />
+                          {getVestCharges(bottomPlayer) > 1
+                            ? `Rompi ×${getVestCharges(bottomPlayer)}`
+                            : "Rompi"}
+                        </span>
+                      )}
                       <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] text-amber-200 uppercase">
                         {isOnline ? "Kamu" : "Aktif"}
                       </span>
@@ -3304,14 +3479,9 @@ export function GunRouletteGame() {
                           Skip
                         </span>
                       )}
-                      {bottomPlayer.vestActive && (
-                        <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-sky-200 uppercase">
-                          <Shield className="h-2.5 w-2.5" /> Rompi
-                        </span>
-                      )}
                       {viewActiveId === bottomPlayer.id && viewOvercharge && (
                         <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-amber-200">
-                          <Zap className="h-2.5 w-2.5" /> 2×
+                          <Zap className="h-2.5 w-2.5" /> {viewKnifeBonus ? "3×" : "2×"}
                         </span>
                       )}
                     </div>
@@ -3447,7 +3617,7 @@ export function GunRouletteGame() {
         onClose={() => setHandcuffModalOpen(false)}
       />
 
-      {/* Mirror Item Copy Modal */}
+      {/* Mirror Item Copy Modal (Tactical) */}
       <MirrorItemModal
         open={mirrorModalOpen}
         items={bottomPlayer.items}
@@ -3603,7 +3773,13 @@ export function GunRouletteGame() {
             <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button
                 type="button"
-                onClick={() => startDealerMatch({ maxHp: 4, difficulty: "rookie" })}
+                onClick={() =>
+                  startDealerMatch({
+                    maxHp: 4,
+                    difficulty: "rookie",
+                    character: "attacker",
+                  })
+                }
                 className="flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 px-4 py-3 text-xs font-bold text-stone-950 transition hover:brightness-110"
               >
                 <Bot className="h-4 w-4" />

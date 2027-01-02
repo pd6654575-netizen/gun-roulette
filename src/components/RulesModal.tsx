@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { CalendarDays, Sparkles, X } from "lucide-react";
-import { ALL_ITEM_IDS, ITEM_DEFS } from "@/lib/engine";
+import { ALL_CHARACTER_IDS, ALL_ITEM_IDS, CHARACTER_DEFS, ITEM_DEFS } from "@/lib/engine";
+import { CHARACTER_ICON } from "./CharacterPicker";
 import { ITEM_ICON } from "./ItemRack";
 
 interface RulesModalProps {
@@ -21,11 +22,29 @@ const LATEST_UPDATE_DATE = "2 Januari 2027";
 
 const CHANGELOG: UpdateEntry[] = [
   {
-    version: "v1.7",
+    version: "v1.9",
     date: "2 Januari 2027",
     tag: "Terbaru",
     items: [
-      "6 alat baru (total kini 15 alat): Korek Api (kunci 1 slot item lawan acak), Lonceng Bel (lewati giliran sendiri tanpa menembak), Kacamata Hitam (+1 peluru acak & putar silinder), Kompas (balik arah urutan giliran, 3–6 pemain), Mirror (salin 1 item sendiri), dan Rompi (tahan 1 damage LIVE berikutnya).",
+      "Character Customization (4 karakter): Attacker (setelah memakai Pisau berpeluang 10% +1 DMG tambahan menjadi 3 DMG), Tactical (mendapat 1 Mirror di awal yang tidak dapat dicuri), Defender (setelah menembakkan diri 2× berpeluang 10% mendapat Rompi pemblokir 1 damage LIVE), dan Giant (awal permainan +1 HP & +1 Rompi).",
+      "Pemilihan karakter tersedia di Menu Utama (Online, Lokal, Teamers, Vs Dealer) dan dapat diganti langsung di Ruang Tunggu Online.",
+    ],
+  },
+  {
+    version: "v1.8",
+    date: "2 Januari 2027",
+    items: [
+      "Rompi dan Mirror dihapus dari daftar alat (total kini 13 alat).",
+      "Lonceng Bel kini melewati giliran sendiri tanpa menembak sekaligus memberikan +1 item acak tambahan.",
+      "Kacamata Hitam kini menambahkan 1–2 peluru acak (LIVE atau BLANK) lalu memutar silinder tanpa menampilkan isi Blank/Live.",
+      "Kompas (3–6 pemain) kini membalik arah urutan giliran pemain di meja tepat setelah giliran pengguna selesai.",
+    ],
+  },
+  {
+    version: "v1.7",
+    date: "2 Januari 2027",
+    items: [
+      "Alat baru: Korek Api (kunci 1 item lawan secara acak sementara), Lonceng Bel, Kacamata Hitam, dan Kompas (3–6 pemain).",
       "Acak penuh jumlah & isi peluru (1–6 peluru LIVE/BLANK acak bebas) dari ronde awal sampai akhir — tanpa urutan baku 3 lalu 4.",
     ],
   },
@@ -144,6 +163,37 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
                 • Tiap ronde baru, semua pemain aktif mendapat 2 alat acak (maks. 8 slot: 4 sisi kiri & 4 sisi kanan).
               </li>
             </ul>
+
+            <h3 className="mt-5 font-mono text-xs uppercase tracking-[0.18em] text-amber-300/80">
+              Karakter ({ALL_CHARACTER_IDS.length} Pilihan)
+            </h3>
+            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {ALL_CHARACTER_IDS.map((cid) => {
+                const def = CHARACTER_DEFS[cid];
+                const Icon = CHARACTER_ICON[cid];
+                return (
+                  <div
+                    key={cid}
+                    className={`flex items-start gap-2.5 rounded-xl border p-2.5 ${def.accent}`}
+                  >
+                    <Icon className="mt-0.5 h-4 w-4 shrink-0" />
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs font-bold text-stone-100">
+                          {def.name}
+                        </span>
+                        <span className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-[9px]">
+                          {def.shortLabel}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] leading-snug text-stone-300/90">
+                        {def.description}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
 
             <h3 className="mt-5 font-mono text-xs uppercase tracking-[0.18em] text-amber-300/80">
               Daftar Alat ({ALL_ITEM_IDS.length} Item)

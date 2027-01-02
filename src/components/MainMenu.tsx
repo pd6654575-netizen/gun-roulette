@@ -16,8 +16,16 @@ import {
   Unlock,
   Users,
 } from "lucide-react";
+import { ALL_CHARACTER_IDS, CHARACTER_DEFS, sanitizeCharacter } from "@/lib/engine";
 import { sound } from "@/lib/sound";
-import type { Difficulty, GameMode, OnlineRoomMode, PublicRoomListing } from "@/lib/types";
+import type {
+  CharacterId,
+  Difficulty,
+  GameMode,
+  OnlineRoomMode,
+  PublicRoomListing,
+} from "@/lib/types";
+import { CharacterPicker } from "./CharacterPicker";
 
 export interface MainMenuProps {
   initialRoomCode?: string;
@@ -25,13 +33,19 @@ export interface MainMenuProps {
     maxHp: number;
     playerCount: number;
     playerNames: string[];
+    playerCharacters: CharacterId[];
   }) => void;
-  onStartDealer: (config: { maxHp: number; difficulty: Difficulty }) => void;
+  onStartDealer: (config: {
+    maxHp: number;
+    difficulty: Difficulty;
+    character: CharacterId;
+  }) => void;
   onStartTeamers: (config: {
     teamMaxHp: number;
     difficulty: Difficulty;
     playerCount: number;
     playerNames: string[];
+    playerCharacters: CharacterId[];
   }) => void;
   onStartTutorial: () => void;
   onCreateOnline: (config: {
@@ -41,10 +55,12 @@ export interface MainMenuProps {
     isPublic: boolean;
     roomMode: OnlineRoomMode;
     difficulty: Difficulty;
+    character: CharacterId;
   }) => Promise<string | null>;
   onJoinOnline: (config: {
     code: string;
     playerName: string;
+    character: CharacterId;
   }) => Promise<string | null>;
   onOpenRules: () => void;
   onScreenChange?: (screen: "home" | "modes") => void;
@@ -101,6 +117,16 @@ export function MainMenu({
     "Pemain 5",
     "Pemain 6",
   ]);
+  const [selectedCharacter, setSelectedCharacter] =
+    useState<CharacterId>("attacker");
+  const [localCharacters, setLocalCharacters] = useState<CharacterId[]>([
+    "attacker",
+    "tactical",
+    "defender",
+    "giant",
+    "attacker",
+    "tactical",
+  ]);
 
   const changeScreen = (next: "home" | "modes") => {
     setScreen(next);
@@ -129,10 +155,21 @@ export function MainMenu({
     try {
       const saved = window.localStorage.getItem("gr_nickname");
       if (saved) setOnlineName(saved);
+      const savedChar = window.localStorage.getItem("gr_character");
+      if (savedChar) setSelectedCharacter(sanitizeCharacter(savedChar));
     } catch {
       // Ignore storage error
     }
   }, []);
+
+  const persistCharacter = (ch: CharacterId) => {
+    setSelectedCharacter(ch);
+    try {
+      window.localStorage.setItem("gr_character", ch);
+    } catch {
+      // Ignore storage error
+    }
+  };
 
   const persistName = (name: string) => {
     setOnlineName(name);
@@ -173,6 +210,7 @@ export function MainMenu({
       const err = await onJoinOnline({
         code: code.trim().toUpperCase(),
         playerName: nick,
+        character: selectedCharacter,
       });
       if (err) setOnlineError(err);
     } finally {
@@ -190,7 +228,11 @@ export function MainMenu({
     }
 
     if (mode === "dealer") {
-      onStartDealer({ maxHp: hp, difficulty: dealerLevel });
+      onStartDealer({
+        maxHp: hp,
+        difficulty: dealerLevel,
+        character: selectedCharacter,
+      });
       return;
     }
 
@@ -202,6 +244,7 @@ export function MainMenu({
         playerNames: localNames
           .slice(0, localCount)
           .map((n, i) => n.trim() || `Pemain ${i + 1}`),
+        playerCharacters: localCharacters.slice(0, localCount),
       });
       return;
     }
@@ -213,6 +256,7 @@ export function MainMenu({
         playerNames: localNames
           .slice(0, localCount)
           .map((n, i) => n.trim() || `Pemain ${i + 1}`),
+        playerCharacters: localCharacters.slice(0, localCount),
       });
       return;
     }
@@ -231,6 +275,7 @@ export function MainMenu({
         isPublic,
         roomMode: onlineRoomMode,
         difficulty: dealerLevel,
+        character: selectedCharacter,
       });
       if (err) setOnlineError(err);
     } finally {
@@ -532,6 +577,17 @@ export function MainMenu({
               />
             </div>
 
+            <div>
+              <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
+                Karakter (Bisa Diganti di Lobi)
+              </label>
+              <CharacterPicker
+                value={selectedCharacter}
+                onChange={persistCharacter}
+                compact
+              />
+            </div>
+
             {onlineTab === "join" ? (
               <div className="space-y-3">
                 <div>
@@ -800,27 +856,61 @@ export function MainMenu({
 
             <div>
               <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
-                {mode === "teamers" ? "Nama Anggota Tim (Opsional)" : "Nama Pemain (Opsional)"}
+                {mode === "teamers" ? "Nama & Karakter Anggota Tim" : "Nama & Karakter Pemain"}
               </label>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {Array.from({ length: localCount }, (_, i) => (
-                  <input
+                  <div
                     key={i}
-                    type="text"
-                    maxLength={18}
-                    value={localNames[i]}
-                    onChange={(e) => {
-                      const next = [...localNames];
-                      next[i] = e.target.value;
-                      setLocalNames(next);
-                    }}
-                    placeholder={`Pemain ${i + 1}`}
-                    className="rounded-xl border border-stone-800 bg-black/50 px-3 py-2 text-xs text-stone-100 outline-none transition focus:border-amber-400/60"
-                  />
+                    className="flex flex-col gap-1 rounded-xl border border-stone-800/80 bg-black/35 p-2"
+                  >
+                    <input
+                      type="text"
+                      maxLength={18}
+                      value={localNames[i]}
+                      onChange={(e) => {
+                        const next = [...localNames];
+                        next[i] = e.target.value;
+                        setLocalNames(next);
+                      }}
+                      placeholder={`Pemain ${i + 1}`}
+                      className="rounded-lg border border-stone-800 bg-black/50 px-2.5 py-1.5 text-xs text-stone-100 outline-none transition focus:border-amber-400/60"
+                    />
+                    <select
+                      aria-label={`Karakter Pemain ${i + 1}`}
+                      value={localCharacters[i]}
+                      onChange={(e) => {
+                        const next = [...localCharacters];
+                        next[i] = sanitizeCharacter(e.target.value);
+                        setLocalCharacters(next);
+                      }}
+                      className="rounded-lg border border-stone-800 bg-stone-950 px-2 py-1 font-mono text-[10.5px] text-amber-200 outline-none focus:border-amber-400/60"
+                    >
+                      {ALL_CHARACTER_IDS.map((cid) => (
+                        <option key={cid} value={cid}>
+                          {CHARACTER_DEFS[cid].name} · {CHARACTER_DEFS[cid].shortLabel}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 ))}
               </div>
             </div>
           </>
+        )}
+
+        {/* Solo Practice character selector */}
+        {mode === "dealer" && (
+          <div>
+            <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
+              Karakter Kamu
+            </label>
+            <CharacterPicker
+              value={selectedCharacter}
+              onChange={persistCharacter}
+              compact
+            />
+          </div>
         )}
 
         {/* Shared HP selector (3-6 HP) for Dealer, Teamers, Local, and Online Create */}

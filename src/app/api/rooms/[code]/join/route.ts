@@ -7,8 +7,15 @@ export async function POST(
 ) {
   try {
     const { code } = await context.params;
-    const body = (await req.json()) as { playerName?: string };
-    const result = await joinRoom(code, body.playerName ?? "Pemain");
+    const body = (await req.json()) as {
+      playerName?: string;
+      character?: string;
+    };
+    const result = await joinRoom(
+      code,
+      body.playerName ?? "Pemain",
+      body.character
+    );
     if ("error" in result) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }

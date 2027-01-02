@@ -67,16 +67,19 @@ export function StealItemModal({
                 {p.items.map((item, idx) => {
                   const def = ITEM_DEFS[item];
                   const Icon = ITEM_ICON[item];
-                  const blocked = item === "gloves";
+                  const isProtected = (p.protectedSlots ?? []).includes(idx);
+                  const blocked = item === "gloves" || isProtected;
                   return (
                     <button
                       key={`${p.id}-${item}-${idx}`}
                       type="button"
                       disabled={blocked}
                       title={
-                        blocked
-                          ? "Sarung Tangan tidak bisa diambil"
-                          : `Ambil ${def.name}`
+                        isProtected
+                          ? `${def.name} milik Tactical tidak dapat dicuri`
+                          : item === "gloves"
+                            ? "Sarung Tangan tidak bisa diambil"
+                            : `Ambil ${def.name}`
                       }
                       onClick={() => onPick(p.id, idx)}
                       className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition ${

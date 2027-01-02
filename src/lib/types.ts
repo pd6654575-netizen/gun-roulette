@@ -18,8 +18,17 @@ export type ItemId =
   | "bell"
   | "sunglasses"
   | "compass"
-  | "mirror"
-  | "vest";
+  | "mirror";
+
+export type CharacterId = "attacker" | "tactical" | "defender" | "giant";
+
+export interface CharacterDef {
+  id: CharacterId;
+  name: string;
+  shortLabel: string;
+  description: string;
+  accent: string;
+}
 
 export type EmoteId = "angry" | "happy" | "sad" | "smile";
 
@@ -56,11 +65,14 @@ export interface PlayerStats {
 export interface PlayerState {
   id: number;
   name: string;
+  character?: CharacterId;
   hp: number;
   maxHp: number;
   items: ItemId[];
   lockedSlots?: number[];
-  vestActive?: boolean;
+  protectedSlots?: number[];
+  vestCharges?: number;
+  selfShots?: number;
   skipped: boolean;
   eliminated: boolean;
   ready: boolean;
@@ -135,7 +147,7 @@ export interface RoomSoundEvent {
     | "sunglasses"
     | "compass"
     | "mirror"
-    | "vest"
+    | "armor_block"
     | "spin";
   nonce: number;
 }
@@ -162,7 +174,10 @@ export interface OnlineRoomSnapshot {
   spentShells: Shell[];
   previewChambers: ChamberState[];
   overcharge: boolean;
+  knifeBonus?: boolean;
   turnDirection?: 1 | -1;
+  pendingCompassFlip?: boolean;
+  shellsMystery?: boolean;
   rotationDeg: number;
   isSpinning: boolean;
   winnerId: number | null;
