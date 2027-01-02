@@ -2,13 +2,19 @@
 
 import {
   ArrowLeftRight,
+  Bell,
   Clock,
+  Compass,
+  Copy,
   CupSoda,
+  Flame,
+  Glasses,
   Hand,
   Lock,
   Pill,
   Radio,
   Search,
+  Shield,
   UtensilsCrossed,
 } from "lucide-react";
 import { ITEM_DEFS, MAX_ITEMS } from "@/lib/engine";
@@ -16,13 +22,15 @@ import type { ItemId } from "@/lib/types";
 
 interface ItemRackProps {
   items: ItemId[];
+  lockedSlots?: number[];
   canAct: boolean;
-  onUseItem: (item: ItemId) => void;
-  isItemDisabled: (item: ItemId) => boolean;
+  onUseItem: (item: ItemId, slotIndex: number) => void;
+  isItemDisabled: (item: ItemId, slotIndex: number) => boolean;
   compact?: boolean;
   centerContent?: React.ReactNode;
   mobileHeader?: React.ReactNode;
   knifeActive?: boolean;
+  vestActive?: boolean;
 }
 
 export const ITEM_ICON: Record<
@@ -38,6 +46,12 @@ export const ITEM_ICON: Record<
   pocket_watch: Clock,
   walkie_talkie: Radio,
   handcuffs: Lock,
+  lighter: Flame,
+  bell: Bell,
+  sunglasses: Glasses,
+  compass: Compass,
+  mirror: Copy,
+  vest: Shield,
 };
 
 export const ITEM_ACCENT: Record<ItemId, string> = {
@@ -50,10 +64,17 @@ export const ITEM_ACCENT: Record<ItemId, string> = {
   pocket_watch: "text-sky-300 border-sky-500/35 hover:border-sky-400/75",
   walkie_talkie: "text-lime-300 border-lime-500/35 hover:border-lime-400/75",
   handcuffs: "text-indigo-300 border-indigo-400/45 hover:border-indigo-300/85",
+  lighter: "text-amber-400 border-orange-500/45 hover:border-orange-300/85",
+  bell: "text-yellow-300 border-yellow-500/40 hover:border-yellow-300/80",
+  sunglasses: "text-slate-200 border-slate-400/40 hover:border-slate-200/80",
+  compass: "text-rose-300 border-rose-500/40 hover:border-rose-300/80",
+  mirror: "text-teal-300 border-teal-500/40 hover:border-teal-300/80",
+  vest: "text-sky-200 border-sky-400/45 hover:border-sky-200/85",
 };
 
 export function ItemRack({
   items,
+  lockedSlots = [],
   canAct,
   onUseItem,
   isItemDisabled,
@@ -61,6 +82,7 @@ export function ItemRack({
   centerContent,
   mobileHeader,
   knifeActive = false,
+  vestActive = false,
 }: ItemRackProps) {
   const slots = Array.from({ length: MAX_ITEMS }, (_, i) => items[i] ?? null);
   const leftSlots = slots.slice(0, 4);
@@ -82,8 +104,15 @@ export function ItemRack({
 
     const def = ITEM_DEFS[item];
     const Icon = ITEM_ICON[item];
+    const isSlotLocked = lockedSlots.includes(globalIdx);
     const isKnifeLocked = item === "knife" && knifeActive;
-    const disabled = !canAct || isKnifeLocked || isItemDisabled(item);
+    const isVestLocked = item === "vest" && vestActive;
+    const disabled =
+      !canAct ||
+      isSlotLocked ||
+      isKnifeLocked ||
+      isVestLocked ||
+      isItemDisabled(item, globalIdx);
 
     return (
       <button
@@ -91,22 +120,31 @@ export function ItemRack({
         type="button"
         data-sfx={item === "gloves" ? undefined : "custom"}
         disabled={disabled}
-        onClick={() => onUseItem(item)}
+        onClick={() => onUseItem(item, globalIdx)}
         title={
-          isKnifeLocked
-            ? "Pisau sudah aktif (2× DMG) — tidak bisa ditimpa atau dipakai ulang sebelum menembak"
-            : `${def.name}: ${def.description}`
+          isSlotLocked
+            ? `Slot #${globalIdx + 1} (${def.name}) sedang dikunci oleh Korek Api hingga giliranmu selesai`
+            : isKnifeLocked
+              ? "Pisau sudah aktif (2× DMG) — tidak bisa ditimpa atau dipakai ulang sebelum menembak"
+              : isVestLocked
+                ? "Rompi sudah aktif (−1 DMG LIVE berikutnya) — tidak bisa ditimpa"
+                : `${def.name}: ${def.description}`
         }
-        className={`group flex flex-col items-center justify-center gap-0.5 rounded-lg border bg-gradient-to-b from-stone-900/90 to-black/80 px-1 transition duration-150 md:rounded-xl md:px-1.5 ${
+        className={`group relative flex flex-col items-center justify-center gap-0.5 rounded-lg border bg-gradient-to-b from-stone-900/90 to-black/80 px-1 transition duration-150 md:rounded-xl md:px-1.5 ${
           compact ? "h-[36px] md:h-[40px]" : "h-[38px] md:h-[54px]"
         } ${
-          isKnifeLocked
-            ? "cursor-not-allowed border-amber-500/40 text-amber-300/60 opacity-65"
-            : disabled
-              ? "cursor-not-allowed border-stone-800 text-stone-600 opacity-45"
-              : `${ITEM_ACCENT[item]} cursor-pointer hover:-translate-y-0.5 hover:bg-stone-800/90 active:translate-y-0`
+          isSlotLocked
+            ? "cursor-not-allowed border-orange-500/55 bg-orange-950/30 text-orange-300/70 opacity-65"
+            : isKnifeLocked || isVestLocked
+              ? "cursor-not-allowed border-amber-500/40 text-amber-300/60 opacity-65"
+              : disabled
+                ? "cursor-not-allowed border-stone-800 text-stone-600 opacity-45"
+                : `${ITEM_ACCENT[item]} cursor-pointer hover:-translate-y-0.5 hover:bg-stone-800/90 active:translate-y-0`
         }`}
       >
+        {isSlotLocked && (
+          <Lock className="absolute top-0.5 right-0.5 h-2.5 w-2.5 text-orange-400" />
+        )}
         <Icon
           className={
             compact
@@ -119,7 +157,11 @@ export function ItemRack({
         </span>
         {!compact && (
           <span className="hidden font-mono text-[8.5px] uppercase tracking-wider opacity-75 md:inline">
-            {isKnifeLocked ? "Aktif" : def.shortLabel}
+            {isSlotLocked
+              ? "Kunci"
+              : isKnifeLocked || isVestLocked
+                ? "Aktif"
+                : def.shortLabel}
           </span>
         )}
       </button>

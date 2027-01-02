@@ -88,6 +88,50 @@ export const ITEM_DEFS: Record<ItemId, ItemDef> = {
     description:
       "Mengunci 1 pemain lain sehingga melewatkan 1 giliran berikutnya (peluang muncul 10% per item).",
   },
+  lighter: {
+    id: "lighter",
+    name: "Korek Api",
+    shortLabel: "Kunci Slot",
+    description:
+      "Mengunci 1 slot item lawan secara acak sehingga tidak dapat digunakan sementara (terbuka setelah giliran lawan berakhir).",
+  },
+  bell: {
+    id: "bell",
+    name: "Lonceng Bel",
+    shortLabel: "Lewati",
+    description:
+      "Melewati giliranmu sendiri tanpa menembak sama sekali, lalu meneruskan giliran ke pemain selanjutnya.",
+  },
+  sunglasses: {
+    id: "sunglasses",
+    name: "Kacamata Hitam",
+    shortLabel: "+1 Peluru",
+    description:
+      "Menambahkan 1 peluru acak (LIVE atau BLANK) ke silinder lalu memutar silinder secara acak (jika masih ada ruang < 6).",
+  },
+  compass: {
+    id: "compass",
+    name: "Kompas",
+    shortLabel: "Arah",
+    description:
+      "Membalik arah urutan giliran pemain di meja setelah giliran pengguna (tersedia saat 3–6 pemain).",
+    minPlayers: 3,
+    maxPlayers: 6,
+  },
+  mirror: {
+    id: "mirror",
+    name: "Mirror",
+    shortLabel: "Salin",
+    description:
+      "Menyalin 1 item lain yang sedang kamu miliki saat ini (tidak dapat menyalin Mirror).",
+  },
+  vest: {
+    id: "vest",
+    name: "Rompi",
+    shortLabel: "Tameng",
+    description:
+      "Menahan 1 damage dari tembakan LIVE berikutnya (tidak bisa ditimpa selama masih aktif).",
+  },
 };
 
 export const HANDCUFFS_DROP_CHANCE = 0.1;
@@ -102,6 +146,12 @@ export const ALL_ITEM_IDS: ItemId[] = [
   "pocket_watch",
   "walkie_talkie",
   "handcuffs",
+  "lighter",
+  "bell",
+  "sunglasses",
+  "compass",
+  "mirror",
+  "vest",
 ];
 
 export function getAvailableItemPool(playerCount: number): ItemId[] {
@@ -123,58 +173,25 @@ export function shuffle<T>(arr: T[]): T[] {
 }
 
 export function generateRoundCylinder(
-  round: number,
-  playerCount = 2
+  _round?: number,
+  _playerCount?: number
 ): {
   chambers: ChamberState[];
   totalShells: number;
   liveCount: number;
   blankCount: number;
 } {
-  let liveCount = 1;
-  let blankCount = 2;
-
-  if (round === 1 && playerCount <= 2) {
-    liveCount = 1;
-    blankCount = 2;
-  } else if (round === 1 && playerCount >= 3) {
-    liveCount = 2;
-    blankCount = 2;
-  } else if (round === 2) {
-    liveCount = playerCount >= 5 ? 3 : 2;
-    blankCount = 2;
-  } else {
-    const presets: Array<[number, number]> =
-      playerCount >= 5
-        ? [
-            [3, 2],
-            [3, 3],
-            [4, 2],
-          ]
-        : playerCount >= 3
-          ? [
-              [2, 2],
-              [2, 3],
-              [3, 2],
-              [3, 3],
-              [4, 2],
-            ]
-          : [
-              [2, 2],
-              [2, 3],
-              [3, 2],
-              [3, 3],
-              [2, 4],
-              [4, 2],
-            ];
-    const pick = presets[Math.floor(Math.random() * presets.length)];
-    [liveCount, blankCount] = pick;
+  // Fully random cylinder size (1..6) and fully random shell contents (LIVE or BLANK) from round 1 to end
+  const totalShells = Math.floor(Math.random() * CYLINDER_SIZE) + 1;
+  const loaded: Shell[] = [];
+  let liveCount = 0;
+  let blankCount = 0;
+  for (let i = 0; i < totalShells; i++) {
+    const shell: Shell = Math.random() < 0.5 ? "live" : "blank";
+    loaded.push(shell);
+    if (shell === "live") liveCount += 1;
+    else blankCount += 1;
   }
-
-  const loaded: Shell[] = shuffle([
-    ...Array<Shell>(liveCount).fill("live"),
-    ...Array<Shell>(blankCount).fill("blank"),
-  ]);
 
   const chambers: ChamberState[] = [...loaded];
   while (chambers.length < CYLINDER_SIZE) {
@@ -183,10 +200,49 @@ export function generateRoundCylinder(
 
   return {
     chambers,
-    totalShells: loaded.length,
+    totalShells,
     liveCount,
     blankCount,
   };
+}
+
+/** Add 1 random shell (LIVE/BLANK) to remaining cylinder and shuffle all active chambers into slots 0..N-1 */
+export function addRandomShellAndSpin(
+  chambers: ChamberState[],
+  currentIndex: number,
+  totalShells: number
+): {
+  chambers: ChamberState[];
+  totalShells: number;
+  addedShell: Shell;
+} | null {
+  const active = chambers
+    .slice(currentIndex, totalShells)
+    .filter((c): c is Shell => c !== "empty");
+  if (active.length >= CYLINDER_SIZE) return null;
+  const addedShell: Shell = Math.random() < 0.5 ? "live" : "blank";
+  const nextActive = shuffle([...active, addedShell]);
+  const nextChambers: ChamberState[] = [...nextActive];
+  while (nextChambers.length < CYLINDER_SIZE) {
+    nextChambers.push("empty");
+  }
+  return {
+    chambers: nextChambers,
+    totalShells: nextActive.length,
+    addedShell,
+  };
+}
+
+/** Remove an item from a player's hand and shift any lockedSlots indices cleanly */
+export function removeItemAtIndex(player: PlayerState, idx: number): ItemId | null {
+  if (idx < 0 || idx >= player.items.length) return null;
+  const [removed] = player.items.splice(idx, 1);
+  if (player.lockedSlots && player.lockedSlots.length > 0) {
+    player.lockedSlots = player.lockedSlots
+      .filter((s) => s !== idx)
+      .map((s) => (s > idx ? s - 1 : s));
+  }
+  return removed;
 }
 
 export function makeUnorderedPreviewChambers(
@@ -304,6 +360,8 @@ export function createInitialPlayer(
     hp: maxHp,
     maxHp,
     items: [],
+    lockedSlots: [],
+    vestActive: false,
     skipped: false,
     eliminated: false,
     ready,
@@ -325,18 +383,30 @@ export function getAlivePlayerIds(players: PlayerState[]): number[] {
 
 export function getNextAlivePlayerId(
   players: PlayerState[],
-  fromId: number
+  fromId: number,
+  direction: 1 | -1 = 1
 ): number {
   const n = players.length;
   const startIdx = players.findIndex((p) => p.id === fromId);
   if (startIdx === -1) return players.find((p) => p.hp > 0 && !p.eliminated)?.id ?? fromId;
   for (let step = 1; step <= n; step++) {
-    const candidate = players[(startIdx + step) % n];
+    const candidate = players[(startIdx + step * direction + n * step) % n];
     if (candidate && candidate.hp > 0 && !candidate.eliminated) {
       return candidate.id;
     }
   }
   return fromId;
+}
+
+export function getLighterTargets(
+  players: PlayerState[],
+  actorId: number
+): PlayerState[] {
+  return players.filter((p) => {
+    if (p.id === actorId || p.hp <= 0 || p.eliminated) return false;
+    const locked = new Set(p.lockedSlots ?? []);
+    return p.items.some((_, idx) => !locked.has(idx));
+  });
 }
 
 export function getStealablePlayers(
@@ -367,14 +437,26 @@ export function isItemDisabledForPlayer(params: {
   players: PlayerState[];
   overcharge: boolean;
   remainingTotal: number;
+  slotIndex?: number;
 }): boolean {
-  const { item, actor, players, overcharge, remainingTotal } = params;
+  const { item, actor, players, overcharge, remainingTotal, slotIndex } = params;
+  if (slotIndex !== undefined && (actor.lockedSlots ?? []).includes(slotIndex)) {
+    return true;
+  }
   if (item === "medicine") return actor.hp >= actor.maxHp;
   if (item === "knife") return overcharge;
+  if (item === "vest") return Boolean(actor.vestActive);
   if (item === "pocket_watch") return remainingTotal < 2;
   if (item === "walkie_talkie") return remainingTotal < 1;
+  if (item === "sunglasses") return remainingTotal >= CYLINDER_SIZE;
   if (item === "gloves") return getStealablePlayers(players, actor.id).length === 0;
   if (item === "handcuffs") return getHandcuffablePlayers(players, actor.id).length === 0;
+  if (item === "lighter") return getLighterTargets(players, actor.id).length === 0;
+  if (item === "mirror") return !actor.items.some((it) => it !== "mirror");
+  if (item === "compass") {
+    const aliveIds = getAlivePlayerIds(players);
+    return players.length < 3 || aliveIds.length < 3;
+  }
   if (item === "lever") {
     return remainingTotal < 1;
   }
@@ -406,7 +488,53 @@ export function decideDealerAction(params: {
   } = params;
   const total = liveRemaining + blankRemaining;
   const liveChance = total > 0 ? liveRemaining / total : 0;
-  const has = (item: ItemId) => dealer.items.includes(item);
+  const lockedSet = new Set(dealer.lockedSlots ?? []);
+  const has = (item: ItemId) =>
+    dealer.items.some((it, idx) => it === item && !lockedSet.has(idx));
+
+  // Protect self with Rompi before risky shots
+  if (has("vest") && !dealer.vestActive && difficulty !== "rookie" && (dealer.hp <= 2 || Math.random() < 0.6)) {
+    return { type: "item", item: "vest" };
+  }
+
+  // Copy a strong item with Mirror
+  if (has("mirror") && dealer.items.some((it) => it !== "mirror") && difficulty !== "rookie") {
+    const copyPriority: ItemId[] = [
+      "knife",
+      "vest",
+      "handcuffs",
+      "magnifier",
+      "medicine",
+      "bell",
+      "lighter",
+      "lever",
+      "soda",
+      "sunglasses",
+    ];
+    let bestIdx = -1;
+    let bestRank = 999;
+    dealer.items.forEach((it, idx) => {
+      if (it === "mirror") return;
+      const rank = copyPriority.indexOf(it);
+      if (rank !== -1 && rank < bestRank) {
+        bestRank = rank;
+        bestIdx = idx;
+      }
+    });
+    if (bestIdx !== -1 && Math.random() < 0.7) {
+      return { type: "item", item: "mirror", itemIndex: bestIdx };
+    }
+  }
+
+  // Lock rival's random item slot with Korek Api
+  const rivalLocked = new Set(rival.lockedSlots ?? []);
+  if (
+    has("lighter") &&
+    rival.items.some((_, idx) => !rivalLocked.has(idx)) &&
+    Math.random() < (difficulty === "rookie" ? 0.45 : 0.7)
+  ) {
+    return { type: "item", item: "lighter", targetPlayerId: rival.id };
+  }
 
   // Heal when hurt
   if (has("medicine") && dealer.hp < dealer.maxHp) {
@@ -540,6 +668,26 @@ export function decideDealerAction(params: {
     Math.random() < (difficulty === "high_roller" ? 0.7 : 0.45)
   ) {
     return { type: "item", item: "lever" };
+  }
+
+  if (
+    has("sunglasses") &&
+    total < CYLINDER_SIZE &&
+    difficulty !== "rookie" &&
+    Math.random() < 0.3
+  ) {
+    return { type: "item", item: "sunglasses" };
+  }
+
+  if (
+    has("bell") &&
+    liveChance >= 0.45 &&
+    liveChance < 0.65 &&
+    dealer.hp <= 2 &&
+    difficulty !== "rookie" &&
+    Math.random() < 0.45
+  ) {
+    return { type: "item", item: "bell" };
   }
 
   if (difficulty === "rookie") {

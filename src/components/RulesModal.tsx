@@ -17,13 +17,21 @@ interface UpdateEntry {
   items: string[];
 }
 
-const LATEST_UPDATE_DATE = "1 Januari 2027";
+const LATEST_UPDATE_DATE = "2 Januari 2027";
 
 const CHANGELOG: UpdateEntry[] = [
   {
+    version: "v1.7",
+    date: "2 Januari 2027",
+    tag: "Terbaru",
+    items: [
+      "6 alat baru (total kini 15 alat): Korek Api (kunci 1 slot item lawan acak), Lonceng Bel (lewati giliran sendiri tanpa menembak), Kacamata Hitam (+1 peluru acak & putar silinder), Kompas (balik arah urutan giliran, 3–6 pemain), Mirror (salin 1 item sendiri), dan Rompi (tahan 1 damage LIVE berikutnya).",
+      "Acak penuh jumlah & isi peluru (1–6 peluru LIVE/BLANK acak bebas) dari ronde awal sampai akhir — tanpa urutan baku 3 lalu 4.",
+    ],
+  },
+  {
     version: "v1.6",
     date: "1 Januari 2027",
-    tag: "Terbaru",
     items: [
       "Revamp Tuas: mengubah semua peluru kosong (BLANK) menjadi peluru isi (LIVE) dan sebaliknya — kini tersedia untuk 2–6 pemain.",
       "Emote ekspresi wajah (😠 Marah, 😄 Senang, 😢 Sedih, 😊 Tersenyum) yang tampil di samping profil nama pemain (sinkron real-time di Online & Lokal).",

@@ -29,6 +29,7 @@ import {
   Zap,
 } from "lucide-react";
 import {
+  addRandomShellAndSpin,
   ALL_EMOTE_IDS,
   createInitialPlayer,
   dealItems,
@@ -38,6 +39,7 @@ import {
   generateRoundCylinder,
   getAlivePlayerIds,
   getHandcuffablePlayers,
+  getLighterTargets,
   getNextAlivePlayerId,
   getRemainingCounts,
   getStealablePlayers,
@@ -46,6 +48,7 @@ import {
   ITEM_DEFS,
   makeUnorderedPreviewChambers,
   pickRandomRemainingShell,
+  removeItemAtIndex,
   respinRemaining,
 } from "@/lib/engine";
 import { sound } from "@/lib/sound";
@@ -69,6 +72,7 @@ import type {
 import { HandcuffModal } from "./HandcuffModal";
 import { ITEM_ICON, ItemRack } from "./ItemRack";
 import { MainMenu } from "./MainMenu";
+import { MirrorItemModal } from "./MirrorItemModal";
 import { QuickTourModal } from "./QuickTourModal";
 import { RevolverCylinder } from "./RevolverCylinder";
 import { RoomChat } from "./RoomChat";
@@ -267,6 +271,7 @@ export function GunRouletteGame() {
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [spentShells, setSpentShells] = useState<Shell[]>([]);
   const [overcharge, setOvercharge] = useState<boolean>(false);
+  const [turnDirection, setTurnDirection] = useState<1 | -1>(1);
   const [winnerId, setWinnerId] = useState<number | null>(null);
   const [introMeta, setIntroMeta] = useState<{ live: number; blank: number }>({
     live: 1,
@@ -283,6 +288,8 @@ export function GunRouletteGame() {
   const [selectedTargetId, setSelectedTargetId] = useState<number | null>(null);
   const [stealModalOpen, setStealModalOpen] = useState<boolean>(false);
   const [handcuffModalOpen, setHandcuffModalOpen] = useState<boolean>(false);
+  const [mirrorModalOpen, setMirrorModalOpen] = useState<boolean>(false);
+  const mirrorSlotRef = useRef<number | undefined>(undefined);
   const [privatePeekModal, setPrivatePeekModal] = useState<{
     playerName: string;
     title: string;
@@ -465,15 +472,25 @@ export function GunRouletteGame() {
         else if (kind === "gloves") sound.steal();
         else if (kind === "walkie_talkie") sound.walkie();
         else if (kind === "handcuffs") sound.handcuff();
+        else if (kind === "lighter") sound.lighter();
+        else if (kind === "bell") sound.bell();
+        else if (kind === "sunglasses") sound.sunglasses();
+        else if (kind === "compass") sound.compass();
+        else if (kind === "mirror") sound.mirror();
+        else if (kind === "vest") sound.vest();
         else if (kind === "spin" && !snap.isSpinning) sound.spin();
       }
 
       if (snap.lastShot && snap.lastShot.nonce > lastOnlineShotRef.current) {
         lastOnlineShotRef.current = snap.lastShot.nonce;
         if (snap.lastShot.kind === "live") {
-          sound.live(snap.lastShot.damage >= 2);
-          setShaking(true);
-          schedule(() => setShaking(false), 450);
+          if (snap.lastShot.damage === 0) {
+            sound.armorBlock();
+          } else {
+            sound.live(snap.lastShot.damage >= 2);
+            setShaking(true);
+            schedule(() => setShaking(false), 450);
+          }
         } else if (snap.lastShot.kind === "blank") {
           sound.blank();
         } else if (snap.lastShot.kind === "eject_live") {
@@ -642,6 +659,7 @@ export function GunRouletteGame() {
         return {
           ...p,
           skipped: nextRound > 1 ? p.skipped : false,
+          lockedSlots: [],
           items: dealItems(p.items, nextPlayers.length, dealCount),
         };
       });
@@ -658,6 +676,7 @@ export function GunRouletteGame() {
       setOvercharge(false);
       setPrivatePeekModal(null);
       setStealModalOpen(false);
+      setMirrorModalOpen(false);
       setSoloPeekedShell(null);
       setSoloWalkieIntel(null);
       setDealerKnownShell(null);
@@ -673,8 +692,8 @@ export function GunRouletteGame() {
         nextRound,
         "Meja",
         isTeamers
-          ? `Ronde ${nextRound}: ${generated.liveCount} LIVE · ${generated.blankCount} BLANK dimuat (Tim +2 alat, Dealer +1 alat).`
-          : `Ronde ${nextRound}: ${generated.liveCount} LIVE · ${generated.blankCount} BLANK dimuat (+2 alat).`,
+          ? `Ronde ${nextRound}: ${generated.liveCount} LIVE · ${generated.blankCount} BLANK diacak (Tim +2 alat, Dealer +1 alat).`
+          : `Ronde ${nextRound}: ${generated.liveCount} LIVE · ${generated.blankCount} BLANK diacak (+2 alat).`,
         "system"
       );
 
@@ -706,6 +725,7 @@ export function GunRouletteGame() {
       setLogs([]);
       setShotVisual(null);
       setCallout(null);
+      setTurnDirection(1);
       setSelectedTargetId(null);
 
       const created: PlayerState[] = Array.from(
@@ -740,6 +760,7 @@ export function GunRouletteGame() {
       setLogs([]);
       setShotVisual(null);
       setCallout(null);
+      setTurnDirection(1);
       setSelectedTargetId(null);
 
       const created: PlayerState[] = [
@@ -823,6 +844,7 @@ export function GunRouletteGame() {
     setLogs([]);
     setShotVisual(null);
     setCallout(null);
+    setTurnDirection(1);
     setSelectedTargetId(1);
     setSoloPeekedShell(null);
     setSoloWalkieIntel(null);
@@ -886,6 +908,7 @@ export function GunRouletteGame() {
     setPrivatePeekModal(null);
     setStealModalOpen(false);
     setHandcuffModalOpen(false);
+    setMirrorModalOpen(false);
     setMobileDrawer(null);
     setUnreadChat(0);
     setShotVisual(null);
@@ -1053,6 +1076,9 @@ export function GunRouletteGame() {
   const viewCurrentIndex = isOnline ? onlineRoom.currentIndex : currentIndex;
   const viewSpentShells = isOnline ? onlineRoom.spentShells : spentShells;
   const viewOvercharge = isOnline ? onlineRoom.overcharge : overcharge;
+  const viewTurnDirection: 1 | -1 = isOnline
+    ? onlineRoom.turnDirection ?? 1
+    : turnDirection;
   const viewRotationDeg = isOnline ? onlineRoom.rotationDeg : rotationDeg;
   const viewIsSpinning = isOnline ? onlineRoom.isSpinning : isSpinning;
   const viewWinnerId = isOnline ? onlineRoom.winnerId : winnerId;
@@ -1158,6 +1184,7 @@ export function GunRouletteGame() {
     !privatePeekModal &&
     !stealModalOpen &&
     !handcuffModalOpen &&
+    !mirrorModalOpen &&
     !tutorialDone &&
     !actionBusy;
 
@@ -1195,9 +1222,14 @@ export function GunRouletteGame() {
         const shooter = latestPlayers.find((p) => p.id === shooterId);
         const shooterIsDealer = Boolean(shooter?.isDealer);
         const workingPlayers = latestPlayers.map((p) => ({ ...p }));
+        let skipChanged = false;
+        const wShooter = workingPlayers.find((p) => p.id === shooterId);
+        if (wShooter && wShooter.lockedSlots?.length) {
+          wShooter.lockedSlots = [];
+          skipChanged = true;
+        }
         const wDealer = workingPlayers.find((p) => p.isDealer)!;
         const wHumans = workingPlayers.filter((p) => !p.isDealer);
-        let skipChanged = false;
 
         let nextId: number;
         if (keepTurn) {
@@ -1212,13 +1244,17 @@ export function GunRouletteGame() {
             skipChanged = true;
             triggerCallout(`${candidate.name} TER-SKIP!`, "warn");
             addLog(currentRound, candidate.name, "Giliran dilewati (Borgol).", "warn");
-            teamCursorRef.current = (teamCursorRef.current + 1) % wHumans.length;
+            teamCursorRef.current =
+              (teamCursorRef.current + turnDirection + wHumans.length) %
+              wHumans.length;
             candidate = wHumans[teamCursorRef.current % wHumans.length];
           }
           nextId = candidate.id;
         } else {
           // After Team Member -> advance team cursor, then Dealer
-          teamCursorRef.current = (teamCursorRef.current + 1) % wHumans.length;
+          teamCursorRef.current =
+            (teamCursorRef.current + turnDirection + wHumans.length) %
+            wHumans.length;
           if (wDealer.skipped) {
             wDealer.skipped = false;
             skipChanged = true;
@@ -1263,15 +1299,21 @@ export function GunRouletteGame() {
       }
 
       const shooterAlive = aliveIds.includes(shooterId);
+      const cloned = latestPlayers.map((p) => ({ ...p }));
+      const cShooter = cloned.find((p) => p.id === shooterId);
+      if (cShooter && cShooter.lockedSlots?.length) {
+        cShooter.lockedSlots = [];
+        setPlayers([...cloned]);
+      }
 
       if (nextIdx >= currentTotal) {
         const starter =
           keepTurn && shooterAlive
             ? shooterId
-            : getNextAlivePlayerId(latestPlayers, shooterId);
+            : getNextAlivePlayerId(cloned, shooterId, turnDirection);
         addLog(currentRound, "Meja", "Silinder kosong — memuat ronde baru...", "system");
         schedule(() => {
-          beginLocalRound(currentRound + 1, latestPlayers, starter);
+          beginLocalRound(currentRound + 1, cloned, starter, mode);
         }, 550);
         return;
       }
@@ -1282,8 +1324,7 @@ export function GunRouletteGame() {
         return;
       }
 
-      const cloned = latestPlayers.map((p) => ({ ...p }));
-      let nextId = getNextAlivePlayerId(cloned, shooterId);
+      let nextId = getNextAlivePlayerId(cloned, shooterId, turnDirection);
       let guard = 0;
       while (guard < cloned.length) {
         guard += 1;
@@ -1293,7 +1334,7 @@ export function GunRouletteGame() {
           setPlayers([...cloned]);
           triggerCallout(`${cand.name} TER-SKIP!`, "warn");
           addLog(currentRound, cand.name, "Giliran dilewati (Borgol).", "warn");
-          nextId = getNextAlivePlayerId(cloned, nextId);
+          nextId = getNextAlivePlayerId(cloned, nextId, turnDirection);
           continue;
         }
         break;
@@ -1302,7 +1343,7 @@ export function GunRouletteGame() {
       setActivePlayer(nextId);
       setPhase("playing");
     },
-    [addLog, beginLocalRound, mode, schedule, triggerCallout]
+    [addLog, beginLocalRound, mode, schedule, triggerCallout, turnDirection]
   );
 
   const executeLocalShot = useCallback(
@@ -1316,11 +1357,14 @@ export function GunRouletteGame() {
       if (!targetObj || targetObj.hp <= 0 || targetObj.eliminated) return;
 
       const isSelf = targetPlayerId === shooterId;
-      const dmg = shell === "live" ? (overcharge ? 2 : 1) : 0;
+      const rawDmg = shell === "live" ? (overcharge ? 2 : 1) : 0;
+      let absorbedByVest = false;
+      let dmg = rawDmg;
 
       setPhase("resolving");
       setPrivatePeekModal(null);
       setStealModalOpen(false);
+      setMirrorModalOpen(false);
       setSoloPeekedShell(null);
       setSoloWalkieIntel(null);
       setDealerKnownShell(null);
@@ -1334,41 +1378,68 @@ export function GunRouletteGame() {
       shooter.stats.shotsFired += 1;
 
       if (shell === "live") {
-        if (mode === "teamers" && !target.isDealer) {
-          // Shared Team HP: every teammate drops HP together!
-          const newTeamHp = Math.max(0, target.hp - dmg);
-          for (const p of nextPlayers) {
-            if (!p.isDealer) {
-              p.hp = newTeamHp;
-              if (newTeamHp === 0) p.eliminated = true;
+        if (target.vestActive) {
+          absorbedByVest = true;
+          dmg = Math.max(0, rawDmg - 1);
+          if (mode === "teamers" && !target.isDealer) {
+            for (const p of nextPlayers) {
+              if (!p.isDealer) p.vestActive = false;
             }
+          } else {
+            target.vestActive = false;
           }
-        } else {
-          target.hp = Math.max(0, target.hp - dmg);
-          if (target.hp === 0) target.eliminated = true;
         }
-        if (!isSelf) {
+        if (dmg > 0) {
+          if (mode === "teamers" && !target.isDealer) {
+            // Shared Team HP: every teammate drops HP together!
+            const newTeamHp = Math.max(0, target.hp - dmg);
+            for (const p of nextPlayers) {
+              if (!p.isDealer) {
+                p.hp = newTeamHp;
+                if (newTeamHp === 0) p.eliminated = true;
+              }
+            }
+          } else {
+            target.hp = Math.max(0, target.hp - dmg);
+            if (target.hp === 0) target.eliminated = true;
+          }
+        }
+        if (!isSelf && dmg > 0) {
           shooter.stats.liveHitsDealt += 1;
           shooter.stats.damageDealt += dmg;
         }
-        sound.live(overcharge);
-        setShaking(true);
-        schedule(() => setShaking(false), 460);
+        if (absorbedByVest && dmg === 0) {
+          sound.armorBlock();
+        } else {
+          sound.live(overcharge);
+          setShaking(true);
+          schedule(() => setShaking(false), 460);
+        }
         triggerCallout(
-          overcharge ? `LIVE! −${dmg} HP (2×)` : `LIVE! −${dmg} HP`,
-          "live"
+          absorbedByVest
+            ? dmg === 0
+              ? "ROMPI MENAHAN! 0 DMG"
+              : `ROMPI −1 DMG! Sisa −${dmg} HP`
+            : overcharge
+              ? `LIVE! −${dmg} HP (2×)`
+              : `LIVE! −${dmg} HP`,
+          absorbedByVest && dmg === 0 ? "item" : "live"
         );
         addLog(
           round,
           shooter.name,
-          mode === "teamers" && !target.isDealer
-            ? isSelf
-              ? `Uji diri → LIVE (HP Team −${dmg})!`
-              : `Menembak ${target.name} → LIVE (HP Team −${dmg})!`
-            : isSelf
-              ? `Menguji diri sendiri → LIVE (−${dmg} HP).`
-              : `Menembak ${target.name} → LIVE (−${dmg} HP).`,
-          "live"
+          absorbedByVest
+            ? dmg === 0
+              ? `${isSelf ? "Uji diri" : `Menembak ${target.name}`} → LIVE, tetapi Rompi menahan seluruh damage!`
+              : `${isSelf ? "Uji diri" : `Menembak ${target.name}`} → LIVE (−${dmg} HP, 1 DMG ditahan Rompi).`
+            : mode === "teamers" && !target.isDealer
+              ? isSelf
+                ? `Uji diri → LIVE (HP Team −${dmg})!`
+                : `Menembak ${target.name} → LIVE (HP Team −${dmg})!`
+              : isSelf
+                ? `Menguji diri sendiri → LIVE (−${dmg} HP).`
+                : `Menembak ${target.name} → LIVE (−${dmg} HP).`,
+          absorbedByVest && dmg === 0 ? "item" : "live"
         );
       } else {
         if (isSelf) shooter.stats.blanksSurvived += 1;
@@ -1440,13 +1511,24 @@ export function GunRouletteGame() {
   );
 
   const executeLocalItem = useCallback(
-    (item: ItemId, stealTarget?: { targetPlayerId: number; itemIndex: number }) => {
+    (
+      item: ItemId,
+      stealTarget?: { targetPlayerId: number; itemIndex: number },
+      slotIndex?: number
+    ) => {
       if (phase !== "playing") return;
       const actorId = activePlayer;
       const actorObj = players.find((p) => p.id === actorId);
       if (!actorObj) return;
 
-      const idxInHand = actorObj.items.indexOf(item);
+      const lockedSet = new Set(actorObj.lockedSlots ?? []);
+      const idxInHand =
+        slotIndex !== undefined &&
+        slotIndex >= 0 &&
+        slotIndex < actorObj.items.length &&
+        actorObj.items[slotIndex] === item
+          ? slotIndex
+          : actorObj.items.findIndex((it, i) => it === item && !lockedSet.has(i));
       if (idxInHand === -1) return;
 
       const remaining = getRemainingCounts(chambers, currentIndex);
@@ -1457,6 +1539,7 @@ export function GunRouletteGame() {
           players,
           overcharge,
           remainingTotal: remaining.total,
+          slotIndex: idxInHand,
         })
       ) {
         return;
@@ -1465,10 +1548,11 @@ export function GunRouletteGame() {
       const nextPlayers = players.map((p) => ({
         ...p,
         items: [...p.items],
+        lockedSlots: [...(p.lockedSlots ?? [])],
         stats: { ...p.stats },
       }));
       const actor = nextPlayers.find((p) => p.id === actorId)!;
-      actor.items.splice(idxInHand, 1);
+      removeItemAtIndex(actor, idxInHand);
       actor.stats.itemsUsed += 1;
 
       if (item === "knife") {
@@ -1567,7 +1651,7 @@ export function GunRouletteGame() {
             ? stealTarget.itemIndex
             : victim.items.findIndex((it) => it !== "gloves");
         if (stealIdx === -1 || victim.items[stealIdx] === "gloves") return;
-        const [stolen] = victim.items.splice(stealIdx, 1);
+        const stolen = removeItemAtIndex(victim, stealIdx)!;
         actor.items.push(stolen);
         actor.stats.itemsStolen += 1;
         sound.steal();
@@ -1692,6 +1776,153 @@ export function GunRouletteGame() {
           `Memborgol ${victim.name} (lewat 1 giliran).`,
           "warn"
         );
+      } else if (item === "lighter") {
+        const candidates = getLighterTargets(nextPlayers, actorId).filter(
+          (p) => mode !== "teamers" || Boolean(actor.isDealer) !== Boolean(p.isDealer)
+        );
+        const victim =
+          stealTarget?.targetPlayerId !== undefined
+            ? candidates.find((p) => p.id === stealTarget.targetPlayerId) ??
+              candidates[0]
+            : candidates[Math.floor(Math.random() * candidates.length)];
+        if (!victim) return;
+        const vLocked = new Set(victim.lockedSlots ?? []);
+        const unlockedSlots = victim.items
+          .map((_, i) => i)
+          .filter((i) => !vLocked.has(i));
+        if (unlockedSlots.length === 0) return;
+        const pickSlot =
+          unlockedSlots[Math.floor(Math.random() * unlockedSlots.length)];
+        victim.lockedSlots = [...(victim.lockedSlots ?? []), pickSlot];
+        sound.lighter();
+        setPlayers(nextPlayers);
+        triggerCallout(`SLOT #${pickSlot + 1} ${victim.name} DIKUNCI!`, "warn");
+        addLog(
+          round,
+          actor.name,
+          `Korek Api → mengunci slot #${pickSlot + 1} (${ITEM_DEFS[victim.items[pickSlot]].name}) milik ${victim.name}.`,
+          "warn"
+        );
+      } else if (item === "bell") {
+        sound.bell();
+        setPlayers(nextPlayers);
+        setPhase("resolving");
+        triggerCallout(`${actor.name} LEWAT GILIRAN`, "warn");
+        addLog(
+          round,
+          actor.name,
+          "Membunyikan Lonceng Bel (melewati giliran sendiri tanpa menembak).",
+          "warn"
+        );
+        schedule(() => {
+          finishLocalTurn(
+            actorId,
+            false,
+            nextPlayers,
+            currentIndex,
+            totalShells,
+            round
+          );
+        }, 700);
+      } else if (item === "sunglasses") {
+        const res = addRandomShellAndSpin(chambers, currentIndex, totalShells);
+        if (!res) return;
+        sound.spin();
+        setChambers(res.chambers);
+        setTotalShells(res.totalShells);
+        setCurrentIndex(0);
+        setPrivatePeekModal(null);
+        setSoloPeekedShell(null);
+        setSoloWalkieIntel(null);
+        setDealerKnownShell(null);
+        setPlayers(nextPlayers);
+        setPhase("resolving");
+        setIsSpinning(true);
+        setRotationDeg((prev) => prev - 720);
+        triggerCallout("KACAMATA HITAM! +1 PELURU", "item");
+        addLog(
+          round,
+          actor.name,
+          "Memakai Kacamata Hitam (+1 peluru acak & silinder diputar ulang).",
+          "item"
+        );
+        schedule(() => {
+          setIsSpinning(false);
+          setPhase("playing");
+        }, 1050);
+      } else if (item === "compass") {
+        const nextDir: 1 | -1 = turnDirection === 1 ? -1 : 1;
+        sound.compass();
+        setTurnDirection(nextDir);
+        setPlayers(nextPlayers);
+        triggerCallout(
+          nextDir === -1 ? "KOMPAS! ARAH ↺ TERBALIK" : "KOMPAS! ARAH ↻ NORMAL",
+          "item"
+        );
+        addLog(
+          round,
+          actor.name,
+          `Memakai Kompas → arah giliran dibalik (${
+            nextDir === -1 ? "berlawanan jarum jam" : "searah jarum jam"
+          }).`,
+          "item"
+        );
+      } else if (item === "mirror") {
+        const copyCandidates = actor.items.filter((it) => it !== "mirror");
+        if (copyCandidates.length === 0) return;
+        let chosen: ItemId | undefined;
+        if (stealTarget) {
+          const adjIdx =
+            stealTarget.itemIndex > idxInHand
+              ? stealTarget.itemIndex - 1
+              : stealTarget.itemIndex;
+          if (
+            adjIdx >= 0 &&
+            adjIdx < actor.items.length &&
+            actor.items[adjIdx] !== "mirror"
+          ) {
+            chosen = actor.items[adjIdx];
+          }
+        }
+        chosen = chosen ?? copyCandidates[0];
+        actor.items.push(chosen);
+        sound.mirror();
+        setPlayers(nextPlayers);
+        triggerCallout(
+          `MIRROR! SALIN ${ITEM_DEFS[chosen].name.toUpperCase()}`,
+          "item"
+        );
+        addLog(
+          round,
+          actor.name,
+          `Memakai Mirror → menyalin ${ITEM_DEFS[chosen].name}.`,
+          "item"
+        );
+      } else if (item === "vest") {
+        if (actor.vestActive) return;
+        sound.vest();
+        if (mode === "teamers" && !actor.isDealer) {
+          for (const p of nextPlayers) {
+            if (!p.isDealer) p.vestActive = true;
+          }
+          triggerCallout("ROMPI TIM AKTIF! (−1 DMG)", "item");
+          addLog(
+            round,
+            actor.name,
+            "Memakai Rompi (menahan 1 damage LIVE berikutnya untuk tim).",
+            "item"
+          );
+        } else {
+          actor.vestActive = true;
+          triggerCallout("ROMPI AKTIF! (−1 DMG)", "item");
+          addLog(
+            round,
+            actor.name,
+            "Memakai Rompi (menahan 1 damage LIVE berikutnya).",
+            "item"
+          );
+        }
+        setPlayers(nextPlayers);
       }
     },
     [
@@ -1700,6 +1931,7 @@ export function GunRouletteGame() {
       beginLocalRound,
       chambers,
       currentIndex,
+      finishLocalTurn,
       mode,
       overcharge,
       phase,
@@ -1708,6 +1940,7 @@ export function GunRouletteGame() {
       schedule,
       totalShells,
       triggerCallout,
+      turnDirection,
       tutorialStep,
     ]
   );
@@ -1726,10 +1959,40 @@ export function GunRouletteGame() {
   );
 
   const handleUseItem = useCallback(
-    (item: ItemId) => {
+    (item: ItemId, slotIndex: number) => {
       if (item === "knife" && viewOvercharge) return;
+      if (item === "vest" && bottomPlayer.vestActive) return;
       if (item === "gloves") {
         setStealModalOpen(true);
+        return;
+      }
+      if (item === "mirror") {
+        const copyable = bottomPlayer.items.filter((it) => it !== "mirror");
+        if (copyable.length === 0) return;
+        const distinct = new Set(copyable);
+        if (distinct.size === 1) {
+          const itemIdx = bottomPlayer.items.findIndex((it) => it !== "mirror");
+          if (isOnline) {
+            void postOnline("action", {
+              action: {
+                type: "use_item",
+                item: "mirror",
+                itemIndex: itemIdx,
+                slotIndex,
+              },
+            });
+          } else {
+            executeLocalItem(
+              "mirror",
+              { targetPlayerId: bottomPlayer.id, itemIndex: itemIdx },
+              slotIndex
+            );
+          }
+          return;
+        }
+        mirrorSlotRef.current = slotIndex;
+        sound.click();
+        setMirrorModalOpen(true);
         return;
       }
       if (item === "handcuffs") {
@@ -1746,13 +2009,15 @@ export function GunRouletteGame() {
                 type: "use_item",
                 item: "handcuffs",
                 targetPlayerId: targets[0].id,
+                slotIndex,
               },
             });
           } else {
-            executeLocalItem("handcuffs", {
-              targetPlayerId: targets[0].id,
-              itemIndex: 0,
-            });
+            executeLocalItem(
+              "handcuffs",
+              { targetPlayerId: targets[0].id, itemIndex: 0 },
+              slotIndex
+            );
           }
           return;
         }
@@ -1762,13 +2027,15 @@ export function GunRouletteGame() {
       }
       if (isOnline) {
         // SFX plays from server snapshot's lastEvent so sender and opponents stay synced without double-audio
-        void postOnline("action", { action: { type: "use_item", item } });
+        void postOnline("action", { action: { type: "use_item", item, slotIndex } });
       } else {
-        executeLocalItem(item);
+        executeLocalItem(item, undefined, slotIndex);
       }
     },
     [
       bottomPlayer.id,
+      bottomPlayer.items,
+      bottomPlayer.vestActive,
       executeLocalItem,
       isOnline,
       isTeamersActive,
@@ -1776,6 +2043,26 @@ export function GunRouletteGame() {
       viewOvercharge,
       viewPlayers,
     ]
+  );
+
+  const handleMirrorPick = useCallback(
+    (itemIndex: number) => {
+      setMirrorModalOpen(false);
+      const slotIndex = mirrorSlotRef.current;
+      mirrorSlotRef.current = undefined;
+      if (isOnline) {
+        void postOnline("action", {
+          action: { type: "use_item", item: "mirror", itemIndex, slotIndex },
+        });
+      } else {
+        executeLocalItem(
+          "mirror",
+          { targetPlayerId: bottomPlayer.id, itemIndex },
+          slotIndex
+        );
+      }
+    },
+    [bottomPlayer.id, executeLocalItem, isOnline, postOnline]
   );
 
   const handleHandcuffPick = useCallback(
@@ -1838,6 +2125,7 @@ export function GunRouletteGame() {
     setLogs([]);
     setShotVisual(null);
     setCallout(null);
+    setTurnDirection(1);
     const resetPlayers = players.map((p) =>
       createInitialPlayer(p.id, p.name, p.maxHp, true, p.isDealer)
     );
@@ -1936,6 +2224,7 @@ export function GunRouletteGame() {
         setPrivatePeekModal(null);
         setStealModalOpen(false);
         setHandcuffModalOpen(false);
+        setMirrorModalOpen(false);
         setMobileDrawer(null);
         return;
       }
@@ -2573,6 +2862,11 @@ export function GunRouletteGame() {
                                 Skip
                               </span>
                             )}
+                            {opp.vestActive && (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-sky-200 uppercase md:px-1.5 md:text-[9px]">
+                                <Shield className="h-2.5 w-2.5" /> Rompi
+                              </span>
+                            )}
                             {isTargeted && (
                               <span className="rounded bg-red-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-red-200 uppercase md:px-1.5 md:text-[9px]">
                                 Target
@@ -2608,11 +2902,20 @@ export function GunRouletteGame() {
                         <>
                           {opp.items.slice(0, 8).map((it, idx) => {
                             const Icon = ITEM_ICON[it];
+                            const locked = (opp.lockedSlots ?? []).includes(idx);
                             return (
                               <span
                                 key={`m-opp-${opp.id}-${idx}`}
-                                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-stone-700/80 bg-black/50 text-amber-200/85"
-                                title={ITEM_DEFS[it].name}
+                                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                                  locked
+                                    ? "border-orange-500/60 bg-orange-950/40 text-orange-300/70"
+                                    : "border-stone-700/80 bg-black/50 text-amber-200/85"
+                                }`}
+                                title={
+                                  locked
+                                    ? `${ITEM_DEFS[it].name} (Terkunci Korek Api)`
+                                    : ITEM_DEFS[it].name
+                                }
                               >
                                 <Icon className="h-3 w-3" />
                               </span>
@@ -2629,6 +2932,7 @@ export function GunRouletteGame() {
                     <div className="mt-2 hidden md:block">
                       <ItemRack
                         items={opp.items}
+                        lockedSlots={opp.lockedSlots}
                         canAct={false}
                         onUseItem={() => {}}
                         isItemDisabled={() => true}
@@ -2699,6 +3003,11 @@ export function GunRouletteGame() {
                 </div>
               )}
 
+              {viewTurnDirection === -1 && (
+                <div className="mb-1 inline-flex items-center gap-1 rounded-full border border-rose-400/45 bg-rose-950/60 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-rose-200">
+                  <span>↺ Arah Giliran Terbalik</span>
+                </div>
+              )}
               <RevolverCylinder
                 chambers={viewChambers}
                 currentIndex={viewCurrentIndex}
@@ -2881,10 +3190,12 @@ export function GunRouletteGame() {
             >
               <ItemRack
                 items={bottomPlayer.items}
+                lockedSlots={bottomPlayer.lockedSlots}
                 canAct={humanCanAct && bottomPlayer.id === viewActiveId}
                 knifeActive={viewOvercharge && viewActiveId === bottomPlayer.id}
+                vestActive={Boolean(bottomPlayer.vestActive)}
                 onUseItem={handleUseItem}
-                isItemDisabled={(item) => {
+                isItemDisabled={(item, slotIndex) => {
                   if (mode === "tutorial") {
                     if (tutorialStep === 0) return item !== "magnifier";
                     if (tutorialStep === 2) return item !== "knife";
@@ -2899,6 +3210,14 @@ export function GunRouletteGame() {
                     if (item === "gloves") {
                       return !dealer || dealer.hp <= 0 || !dealer.items.some((it) => it !== "gloves");
                     }
+                    if (item === "lighter") {
+                      if (!dealer || dealer.hp <= 0) return true;
+                      const locked = new Set(dealer.lockedSlots ?? []);
+                      return !dealer.items.some((_, idx) => !locked.has(idx));
+                    }
+                    if (item === "compass") {
+                      return teamMembers.length < 3;
+                    }
                   }
                   return isItemDisabledForPlayer({
                     item,
@@ -2906,6 +3225,7 @@ export function GunRouletteGame() {
                     players: viewPlayers,
                     overcharge: viewOvercharge,
                     remainingTotal: viewRemaining.total,
+                    slotIndex,
                   });
                 }}
                 mobileHeader={
@@ -2928,6 +3248,11 @@ export function GunRouletteGame() {
                         {bottomPlayer.skipped && (
                           <span className="rounded bg-orange-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-orange-300 uppercase">
                             Skip
+                          </span>
+                        )}
+                        {bottomPlayer.vestActive && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-1 py-0.5 font-mono text-[8px] font-semibold text-sky-200 uppercase">
+                            <Shield className="h-2.5 w-2.5" />
                           </span>
                         )}
                         {viewActiveId === bottomPlayer.id && viewOvercharge && (
@@ -2977,6 +3302,11 @@ export function GunRouletteGame() {
                       {bottomPlayer.skipped && (
                         <span className="rounded bg-orange-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-orange-300 uppercase">
                           Skip
+                        </span>
+                      )}
+                      {bottomPlayer.vestActive && (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-sky-200 uppercase">
+                          <Shield className="h-2.5 w-2.5" /> Rompi
                         </span>
                       )}
                       {viewActiveId === bottomPlayer.id && viewOvercharge && (
@@ -3115,6 +3445,17 @@ export function GunRouletteGame() {
         targets={handcuffableTargets}
         onPick={handleHandcuffPick}
         onClose={() => setHandcuffModalOpen(false)}
+      />
+
+      {/* Mirror Item Copy Modal */}
+      <MirrorItemModal
+        open={mirrorModalOpen}
+        items={bottomPlayer.items}
+        onPick={handleMirrorPick}
+        onClose={() => {
+          setMirrorModalOpen(false);
+          mirrorSlotRef.current = undefined;
+        }}
       />
 
       {/* Private Peek Modal for Local Pass & Play */}

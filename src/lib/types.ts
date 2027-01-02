@@ -13,7 +13,13 @@ export type ItemId =
   | "lever"
   | "pocket_watch"
   | "walkie_talkie"
-  | "handcuffs";
+  | "handcuffs"
+  | "lighter"
+  | "bell"
+  | "sunglasses"
+  | "compass"
+  | "mirror"
+  | "vest";
 
 export type EmoteId = "angry" | "happy" | "sad" | "smile";
 
@@ -53,6 +59,8 @@ export interface PlayerState {
   hp: number;
   maxHp: number;
   items: ItemId[];
+  lockedSlots?: number[];
+  vestActive?: boolean;
   skipped: boolean;
   eliminated: boolean;
   ready: boolean;
@@ -122,6 +130,12 @@ export interface RoomSoundEvent {
     | "gloves"
     | "walkie_talkie"
     | "handcuffs"
+    | "lighter"
+    | "bell"
+    | "sunglasses"
+    | "compass"
+    | "mirror"
+    | "vest"
     | "spin";
   nonce: number;
 }
@@ -148,6 +162,7 @@ export interface OnlineRoomSnapshot {
   spentShells: Shell[];
   previewChambers: ChamberState[];
   overcharge: boolean;
+  turnDirection?: 1 | -1;
   rotationDeg: number;
   isSpinning: boolean;
   winnerId: number | null;

@@ -218,6 +218,51 @@ class SoundEngine {
     this.playTone(820, 680, 0.06, "triangle", 0.055, 0.055);
   }
 
+  /** Flint flick + crisp lock for Korek Api */
+  public lighter() {
+    this.playNoise(0.05, 5200, 0.14, 0, "highpass", 1.1);
+    this.playTone(1450, 820, 0.055, "square", 0.075, 0.02);
+    this.playTone(420, 220, 0.08, "triangle", 0.08, 0.07);
+  }
+
+  /** Clear brass desk bell ding for Lonceng Bel */
+  public bell() {
+    this.playTone(1318.5, 1318.5, 0.34, "sine", 0.12, 0);
+    this.playTone(2637, 2610, 0.22, "sine", 0.055, 0.004);
+    this.playTone(1975.5, 1965, 0.26, "triangle", 0.04, 0.008);
+  }
+
+  /** Cool metallic snap + low shimmer for Kacamata Hitam */
+  public sunglasses() {
+    this.playTone(660, 440, 0.06, "triangle", 0.09, 0);
+    this.playTone(320, 620, 0.12, "sine", 0.08, 0.06);
+  }
+
+  /** Whirring dial click for Kompas direction flip */
+  public compass() {
+    this.playTone(520, 880, 0.09, "triangle", 0.09, 0);
+    this.playTone(880, 520, 0.09, "triangle", 0.08, 0.09);
+  }
+
+  /** Glassy crystalline chime for Mirror item duplication */
+  public mirror() {
+    this.playTone(1046.5, 1568, 0.14, "sine", 0.09, 0);
+    this.playTone(1318.5, 2093, 0.18, "triangle", 0.065, 0.06);
+  }
+
+  /** Heavy kevlar latch for Rompi shield activation */
+  public vest() {
+    this.playTone(240, 140, 0.09, "square", 0.09, 0);
+    this.playTone(360, 520, 0.11, "triangle", 0.1, 0.07);
+  }
+
+  /** Metallic thud when Rompi absorbs 1 LIVE damage */
+  public armorBlock() {
+    this.playTone(420, 160, 0.12, "triangle", 0.15, 0);
+    this.playNoise(0.08, 1800, 0.14, 0, "bandpass", 1.2);
+    this.playTone(920, 620, 0.08, "sine", 0.08, 0.06);
+  }
+
   /** Metallic ratchet double-click when locking a player with Borgol */
   public handcuff() {
     this.playTone(1620, 920, 0.045, "square", 0.07, 0);

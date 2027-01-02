@@ -32,7 +32,7 @@ const SLIDES: TourSlide[] = [
   {
     badge: "Langkah 1 dari 5",
     title: "Tujuan Permainan",
-    body: "Setiap ronde, silinder revolver 6 ruang diisi campuran peluru LIVE (merah) dan BLANK (biru), lalu diputar acak.",
+    body: "Setiap ronde (dari awal sampai akhir), silinder revolver diisi 1–6 peluru LIVE (merah) dan BLANK (biru) secara acak penuh!",
     bullets: [
       "Perhatikan penghitung peluru tersisa & persentase % LIVE di atas meja.",
       "Gunakan strategi & alat — pemain terakhir yang masih punya HP menang!",
@@ -52,10 +52,10 @@ const SLIDES: TourSlide[] = [
   {
     badge: "Langkah 3 dari 5",
     title: "8 Slot Alat (4 Kiri · 4 Kanan)",
-    body: "Tiap ronde baru, semua pemain aktif mendapat 2 alat acak. Tersedia 9 alat taktis:",
+    body: "Tiap ronde baru, semua pemain aktif mendapat 2 alat acak. Tersedia 15 alat taktis:",
     bullets: [
-      "Pisau (2× DMG, tak bisa ditimpa) · Kaca Pembesar (intip slot ini) · Minum Soda (buang peluru) · Obat (+1 HP).",
-      "Sarung Tangan (ambil alat lawan, kecuali Sarung Tangan) · Jam Saku (acak ulang) · Walkie Talkie (intip 1 slot acak) · Tuas (balik semua LIVE ↔ BLANK) · Borgol (kunci 1 lawan, peluang 10%).",
+      "Pisau (2× DMG) · Rompi (−1 DMG LIVE) · Kaca Pembesar · Minum Soda · Obat · Tuas (balik LIVE ↔ BLANK) · Jam Saku · Walkie Talkie.",
+      "Sarung Tangan (ambil, kecuali Sarung Tangan) · Mirror (salin item) · Korek Api (kunci 1 slot lawan) · Lonceng Bel (lewati giliran) · Kacamata Hitam (+1 peluru & putar) · Kompas (balik arah, 3–6P) · Borgol (10%).",
     ],
     icon: Layers,
   },

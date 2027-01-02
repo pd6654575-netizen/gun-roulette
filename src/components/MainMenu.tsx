@@ -295,7 +295,7 @@ export function MainMenu({
             className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium text-stone-400 transition hover:text-amber-200"
           >
             <HelpCircle className="h-4 w-4" />
-            Aturan & 9 Alat
+            Aturan & 15 Alat
           </button>
         </div>
       </div>
@@ -723,7 +723,7 @@ export function MainMenu({
                   <p className="mt-1 font-mono text-[10px] text-stone-500">
                     {onlineRoomMode === "teamers"
                       ? `Dealer: ${hp} + ${onlineMaxPlayers} = ${hp + onlineMaxPlayers} HP (+1 alat acak/ronde) · Tanpa NPC di tim.`
-                      : "Semua 9 alat termasuk Tuas (balik LIVE ↔ BLANK) & Borgol (10%) aktif."}
+                      : "Semua 15 alat siap dipakai (Kompas aktif 3–6P, Borgol 10%)."}
                   </p>
                 </div>
 
@@ -794,7 +794,7 @@ export function MainMenu({
               <p className="mt-1 font-mono text-[10px] text-stone-400">
                 {mode === "teamers"
                   ? `Dealer: ${hp} + ${localCount} = ${hp + localCount} HP (+1 alat acak/ronde) · Giliran bergantian tiap pemain ↔ Dealer`
-                  : "Semua 9 alat termasuk Tuas (balik LIVE ↔ BLANK) & Borgol (10%) aktif."}
+                  : "Semua 15 alat siap dipakai (Kompas aktif 3–6P, Borgol 10%)."}
               </p>
             </div>
 
