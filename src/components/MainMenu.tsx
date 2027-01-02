@@ -244,7 +244,7 @@ export function MainMenu({
         playerNames: localNames
           .slice(0, localCount)
           .map((n, i) => n.trim() || `Pemain ${i + 1}`),
-        playerCharacters: localCharacters.slice(0, localCount),
+        playerCharacters: Array<CharacterId>(localCount).fill("default"),
       });
       return;
     }
@@ -275,7 +275,7 @@ export function MainMenu({
         isPublic,
         roomMode: onlineRoomMode,
         difficulty: dealerLevel,
-        character: selectedCharacter,
+        character: onlineRoomMode === "teamers" ? "default" : selectedCharacter,
       });
       if (err) setOnlineError(err);
     } finally {
@@ -598,16 +598,22 @@ export function MainMenu({
               />
             </div>
 
-            <div>
-              <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
-                Karakter (Bisa Diganti di Lobi)
-              </label>
-              <CharacterPicker
-                value={selectedCharacter}
-                onChange={persistCharacter}
-                compact
-              />
-            </div>
+            {onlineTab === "create" && onlineRoomMode === "teamers" ? (
+              <div className="rounded-xl border border-stone-800/80 bg-black/35 px-3 py-2 font-mono text-[10.5px] text-stone-400">
+                Mode <strong className="text-fuchsia-200">Teamers</strong> hanya menggunakan karakter <strong className="text-stone-200">Default</strong> (tanpa pasif khusus).
+              </div>
+            ) : (
+              <div>
+                <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
+                  Karakter (Bisa Diganti di Lobi PvP)
+                </label>
+                <CharacterPicker
+                  value={selectedCharacter}
+                  onChange={persistCharacter}
+                  compact
+                />
+              </div>
+            )}
 
             {onlineTab === "join" ? (
               <div className="space-y-3">
@@ -877,7 +883,7 @@ export function MainMenu({
 
             <div>
               <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-stone-400">
-                {mode === "teamers" ? "Nama & Karakter Anggota Tim" : "Nama & Karakter Pemain"}
+                {mode === "teamers" ? "Nama Anggota Tim (Karakter Default)" : "Nama & Karakter Pemain"}
               </label>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {Array.from({ length: localCount }, (_, i) => (
@@ -897,25 +903,32 @@ export function MainMenu({
                       placeholder={`Pemain ${i + 1}`}
                       className="rounded-lg border border-stone-800 bg-black/50 px-2.5 py-1.5 text-xs text-stone-100 outline-none transition focus:border-amber-400/60"
                     />
-                    <select
-                      aria-label={`Karakter Pemain ${i + 1}`}
-                      value={localCharacters[i]}
-                      onChange={(e) => {
-                        const next = [...localCharacters];
-                        next[i] = sanitizeCharacter(e.target.value);
-                        setLocalCharacters(next);
-                      }}
-                      className="rounded-lg border border-stone-800 bg-stone-950 px-2 py-1 font-mono text-[10.5px] text-amber-200 outline-none focus:border-amber-400/60"
-                    >
-                      {ALL_CHARACTER_IDS.map((cid) => (
-                        <option key={cid} value={cid}>
-                          {CHARACTER_DEFS[cid].name} · {CHARACTER_DEFS[cid].shortLabel}
-                        </option>
-                      ))}
-                    </select>
+                    {mode !== "teamers" && (
+                      <select
+                        aria-label={`Karakter Pemain ${i + 1}`}
+                        value={localCharacters[i]}
+                        onChange={(e) => {
+                          const next = [...localCharacters];
+                          next[i] = sanitizeCharacter(e.target.value);
+                          setLocalCharacters(next);
+                        }}
+                        className="rounded-lg border border-stone-800 bg-stone-950 px-2 py-1 font-mono text-[10.5px] text-amber-200 outline-none focus:border-amber-400/60"
+                      >
+                        {ALL_CHARACTER_IDS.map((cid) => (
+                          <option key={cid} value={cid}>
+                            {CHARACTER_DEFS[cid].name} · {CHARACTER_DEFS[cid].shortLabel}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                 ))}
               </div>
+              {mode === "teamers" && (
+                <p className="mt-1.5 font-mono text-[10px] text-stone-400">
+                  Mode Teamers hanya menggunakan karakter Default (tanpa pasif khusus).
+                </p>
+              )}
             </div>
           </>
         )}

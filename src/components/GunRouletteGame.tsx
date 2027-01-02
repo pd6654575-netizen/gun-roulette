@@ -854,22 +854,12 @@ export function GunRouletteGame() {
             config.teamMaxHp,
             true,
             false,
-            config.playerCharacters[i] ?? "default"
+            "default"
           );
           applyCharacterStartBonuses(p);
           return p;
         }
       );
-      // Sync Giant bonuses across shared Team HP & Team Rompi charges
-      const giantCount = teamPlayers.filter((p) => p.character === "giant").length;
-      if (giantCount > 0) {
-        const teamHp = config.teamMaxHp + 1;
-        for (const p of teamPlayers) {
-          p.maxHp = teamHp;
-          p.hp = teamHp;
-          setVestCharges(p, giantCount);
-        }
-      }
       // Dealer gets +2/3/4/5/6 bonus HP based on 2/3/4/5/6 team players
       const dealerMaxHp = config.teamMaxHp + config.playerCount;
       const dealer = createInitialPlayer(
@@ -2249,23 +2239,11 @@ export function GunRouletteGame() {
         p.isDealer ? p.maxHp : baseHpRef.current,
         true,
         p.isDealer,
-        p.character ?? "default"
+        mode === "teamers" ? "default" : p.character ?? "default"
       );
       applyCharacterStartBonuses(created);
       return created;
     });
-    if (mode === "teamers") {
-      const humans = resetPlayers.filter((p) => !p.isDealer);
-      const giantCount = humans.filter((p) => p.character === "giant").length;
-      if (giantCount > 0) {
-        const teamHp = baseHpRef.current + 1;
-        for (const p of humans) {
-          p.maxHp = teamHp;
-          p.hp = teamHp;
-          setVestCharges(p, giantCount);
-        }
-      }
-    }
     beginLocalRound(1, resetPlayers, 0, mode);
   }, [beginLocalRound, clearTimers, isOnline, mode, players, postOnline, startTutorialMatch]);
 
@@ -2764,17 +2742,24 @@ export function GunRouletteGame() {
                 })}
               </div>
 
-              {/* Live Character selector in Waiting Room */}
-              <div className="mt-3 rounded-xl border border-stone-800/80 bg-black/30 p-3">
-                <div className="mb-2 font-mono text-[10px] uppercase tracking-[0.16em] text-stone-400">
-                  Karakter Kamu
+              {/* Live Character selector in Waiting Room (PvP only; Teamers uses Default only) */}
+              {onlineRoom.roomMode === "teamers" ? (
+                <div className="mt-3 rounded-xl border border-stone-800/80 bg-black/30 px-3 py-2 font-mono text-[10.5px] text-stone-400">
+                  Mode <strong className="text-fuchsia-200">Teamers</strong> hanya menggunakan karakter{" "}
+                  <strong className="text-stone-200">Default</strong> (tanpa pasif khusus).
                 </div>
-                <CharacterPicker
-                  value={meInOnline?.character ?? "default"}
-                  onChange={(ch) => void postOnline("character", { character: ch })}
-                  compact
-                />
-              </div>
+              ) : (
+                <div className="mt-3 rounded-xl border border-stone-800/80 bg-black/30 p-3">
+                  <div className="mb-2 font-mono text-[10px] uppercase tracking-[0.16em] text-stone-400">
+                    Karakter Kamu
+                  </div>
+                  <CharacterPicker
+                    value={meInOnline?.character ?? "default"}
+                    onChange={(ch) => void postOnline("character", { character: ch })}
+                    compact
+                  />
+                </div>
+              )}
 
               {/* Quick Emotes in Lobby */}
               <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-stone-800/80 bg-black/30 px-3 py-2">

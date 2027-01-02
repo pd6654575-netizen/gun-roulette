@@ -27,7 +27,7 @@ const CHANGELOG: UpdateEntry[] = [
     tag: "Terbaru",
     items: [
       "Character Customization (5 karakter): Default (standar tanpa pasif), Attacker (setelah memakai Pisau berpeluang 10% +1 DMG tambahan menjadi 3 DMG), Tactical (mendapat 1 Mirror di awal yang tidak dapat dicuri), Defender (setelah menembakkan diri 2× berpeluang 10% mendapat Rompi pemblokir 1 damage LIVE), dan Giant (awal permainan +1 HP & +1 Rompi).",
-      "Pemilihan karakter tersedia langsung di bawah tombol PLAY A GAME, di menu mode (Online, Lokal, Teamers, Vs Dealer), dan dapat diganti langsung di Ruang Tunggu Online.",
+      "Pemilihan karakter tersedia langsung di bawah tombol PLAY A GAME, di menu mode (Online PvP, Lokal, Vs Dealer), dan dapat diganti langsung di Ruang Tunggu Online. Mode Teamers (Lokal & Online) hanya menggunakan karakter Default.",
     ],
   },
   {

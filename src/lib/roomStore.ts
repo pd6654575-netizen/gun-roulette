@@ -1473,12 +1473,13 @@ export async function createRoom(params: {
 }) {
   await cleanupExpired();
   const cleanName = params.hostName.trim().slice(0, 18) || "Host";
-  const hostCharacter = sanitizeCharacter(params.character);
   const maxPlayers = clampMaxPlayers(params.maxPlayers);
   const maxHp = clampHp(params.maxHp);
   const isPublic = params.isPublic !== false;
   const roomMode: OnlineRoomMode =
     params.roomMode === "teamers" ? "teamers" : "pvp";
+  const hostCharacter: CharacterId =
+    roomMode === "teamers" ? "default" : sanitizeCharacter(params.character);
   const difficulty: Difficulty =
     params.difficulty === "rookie" ||
     params.difficulty === "sharp" ||
@@ -1619,7 +1620,7 @@ export async function joinRoom(
         room.maxHp,
         false,
         false,
-        sanitizeCharacter(characterRaw)
+        isTeamersRoom(room) ? "default" : sanitizeCharacter(characterRaw)
       )
     );
     room.tokens[playerId] = token;
@@ -1974,6 +1975,14 @@ export async function setPlayerCharacter(
         },
       };
     }
+    if (isTeamersRoom(room)) {
+      return {
+        result: {
+          error: "Mode Teamers hanya menggunakan karakter Default.",
+          status: 400 as const,
+        },
+      };
+    }
     const player = room.players.find((p) => p.id === playerId && !p.isDealer);
     if (!player) {
       return { result: { error: "Pemain tidak ditemukan.", status: 404 as const } };
@@ -1985,8 +1994,9 @@ export async function setPlayerCharacter(
 }
 
 function applyStartMatch(room: InternalRoom) {
+  const teamers = isTeamersRoom(room);
   const humans = getHumanPlayers(room).map((p) => {
-    const ch = sanitizeCharacter(p.character);
+    const ch: CharacterId = teamers ? "default" : sanitizeCharacter(p.character);
     const created = createInitialPlayer(
       p.id,
       p.name,
@@ -1998,17 +2008,7 @@ function applyStartMatch(room: InternalRoom) {
     applyCharacterStartBonuses(created);
     return created;
   });
-  if (isTeamersRoom(room)) {
-    // Sync Giant bonuses across shared Team HP & Team Rompi charges
-    const giantCount = humans.filter((h) => h.character === "giant").length;
-    if (giantCount > 0) {
-      const teamMaxHp = room.maxHp + 1;
-      for (const h of humans) {
-        h.maxHp = teamMaxHp;
-        h.hp = teamMaxHp;
-        setVestCharges(h, giantCount);
-      }
-    }
+  if (teamers) {
     const diff: Difficulty = room.difficulty ?? "sharp";
     const dealerMaxHp = room.maxHp + humans.length;
     const dealer = createInitialPlayer(
