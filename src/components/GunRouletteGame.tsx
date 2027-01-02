@@ -756,7 +756,7 @@ export function GunRouletteGame() {
             config.maxHp,
             true,
             false,
-            config.playerCharacters[i] ?? "attacker"
+            config.playerCharacters[i] ?? "default"
           );
           applyCharacterStartBonuses(p);
           return p;
@@ -854,7 +854,7 @@ export function GunRouletteGame() {
             config.teamMaxHp,
             true,
             false,
-            config.playerCharacters[i] ?? "attacker"
+            config.playerCharacters[i] ?? "default"
           );
           applyCharacterStartBonuses(p);
           return p;
@@ -2249,7 +2249,7 @@ export function GunRouletteGame() {
         p.isDealer ? p.maxHp : baseHpRef.current,
         true,
         p.isDealer,
-        p.character ?? "attacker"
+        p.character ?? "default"
       );
       applyCharacterStartBonuses(created);
       return created;
@@ -2770,7 +2770,7 @@ export function GunRouletteGame() {
                   Karakter Kamu
                 </div>
                 <CharacterPicker
-                  value={meInOnline?.character ?? "attacker"}
+                  value={meInOnline?.character ?? "default"}
                   onChange={(ch) => void postOnline("character", { character: ch })}
                   compact
                 />
@@ -3777,7 +3777,7 @@ export function GunRouletteGame() {
                   startDealerMatch({
                     maxHp: 4,
                     difficulty: "rookie",
-                    character: "attacker",
+                    character: "default",
                   })
                 }
                 className="flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 px-4 py-3 text-xs font-bold text-stone-950 transition hover:brightness-110"

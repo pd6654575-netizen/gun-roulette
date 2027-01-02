@@ -1,6 +1,6 @@
 "use client";
 
-import { Copy, Crown, Flame, Shield } from "lucide-react";
+import { Copy, Crown, Flame, Shield, User } from "lucide-react";
 import { ALL_CHARACTER_IDS, CHARACTER_DEFS } from "@/lib/engine";
 import type { CharacterId } from "@/lib/types";
 
@@ -8,6 +8,7 @@ export const CHARACTER_ICON: Record<
   CharacterId,
   React.ComponentType<{ className?: string }>
 > = {
+  default: User,
   attacker: Flame,
   tactical: Copy,
   defender: Shield,
@@ -27,7 +28,7 @@ export function CharacterPicker({
 }: CharacterPickerProps) {
   return (
     <div
-      className={`grid ${compact ? "grid-cols-2 gap-1.5 sm:grid-cols-4" : "grid-cols-2 gap-2"}`}
+      className={`grid ${compact ? "grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-5" : "grid-cols-2 gap-2"}`}
       aria-label="Pilih karakter"
     >
       {ALL_CHARACTER_IDS.map((id) => {
@@ -78,7 +79,7 @@ export function CharacterBadge({
   character?: CharacterId;
   compact?: boolean;
 }) {
-  if (!character) return null;
+  if (!character || character === "default") return null;
   const def = CHARACTER_DEFS[character];
   if (!def) return null;
   const Icon = CHARACTER_ICON[character];

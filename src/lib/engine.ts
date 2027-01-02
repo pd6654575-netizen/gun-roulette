@@ -16,6 +16,14 @@ export const ATTACKER_KNIFE_BONUS_CHANCE = 0.1;
 export const DEFENDER_VEST_CHANCE = 0.1;
 
 export const CHARACTER_DEFS: Record<CharacterId, CharacterDef> = {
+  default: {
+    id: "default",
+    name: "Default",
+    shortLabel: "Standar",
+    description:
+      "Karakter standar tanpa efek pasif khusus — duel murni strategi, peluang, dan item.",
+    accent: "text-stone-200 border-stone-500/45 bg-stone-500/10",
+  },
   attacker: {
     id: "attacker",
     name: "Attacker",
@@ -51,6 +59,7 @@ export const CHARACTER_DEFS: Record<CharacterId, CharacterDef> = {
 };
 
 export const ALL_CHARACTER_IDS: CharacterId[] = [
+  "default",
   "attacker",
   "tactical",
   "defender",
@@ -59,6 +68,7 @@ export const ALL_CHARACTER_IDS: CharacterId[] = [
 
 export function sanitizeCharacter(raw: unknown): CharacterId {
   if (
+    raw === "default" ||
     raw === "attacker" ||
     raw === "tactical" ||
     raw === "defender" ||
@@ -66,7 +76,7 @@ export function sanitizeCharacter(raw: unknown): CharacterId {
   ) {
     return raw;
   }
-  return "attacker";
+  return "default";
 }
 
 export function getVestCharges(player: PlayerState): number {
@@ -437,7 +447,7 @@ export function createInitialPlayer(
   maxHp: number,
   ready = false,
   isDealer = false,
-  character: CharacterId = "attacker"
+  character: CharacterId = "default"
 ): PlayerState {
   return {
     id,

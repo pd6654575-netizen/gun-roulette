@@ -118,14 +118,14 @@ export function MainMenu({
     "Pemain 6",
   ]);
   const [selectedCharacter, setSelectedCharacter] =
-    useState<CharacterId>("attacker");
+    useState<CharacterId>("default");
   const [localCharacters, setLocalCharacters] = useState<CharacterId[]>([
-    "attacker",
-    "tactical",
-    "defender",
-    "giant",
-    "attacker",
-    "tactical",
+    "default",
+    "default",
+    "default",
+    "default",
+    "default",
+    "default",
   ]);
 
   const changeScreen = (next: "home" | "modes") => {
@@ -286,7 +286,7 @@ export function MainMenu({
   if (screen === "home") {
     const activeChar = CHARACTER_DEFS[selectedCharacter];
     return (
-      <div className="brass-card flex w-full max-w-xl flex-col items-center rounded-3xl px-5 py-8 text-center sm:px-9 sm:py-10">
+      <div className="brass-card flex w-full max-w-2xl flex-col items-center rounded-3xl px-5 py-8 text-center sm:px-9 sm:py-10">
         <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-400/50 bg-gradient-to-br from-amber-500/20 to-black/60 text-amber-300 shadow-[0_0_32px_rgba(212,162,76,0.22)]">
           <Crosshair className="h-8 w-8" />
         </div>

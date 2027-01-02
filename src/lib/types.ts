@@ -20,7 +20,7 @@ export type ItemId =
   | "compass"
   | "mirror";
 
-export type CharacterId = "attacker" | "tactical" | "defender" | "giant";
+export type CharacterId = "default" | "attacker" | "tactical" | "defender" | "giant";
 
 export interface CharacterDef {
   id: CharacterId;
