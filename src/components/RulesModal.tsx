@@ -28,9 +28,16 @@ const LATEST_UPDATE_DATE = "2 Januari 2027";
 
 const CHANGELOG: UpdateEntry[] = [
   {
-    version: "v2.2",
+    version: "v2.3",
     date: "2 Januari 2027",
     tag: "Terbaru",
+    items: [
+      "Fitur karakter khusus (Attacker, Tactical, Defender, Giant) dinonaktifkan sementara — semua mode kini menggunakan karakter Default.",
+    ],
+  },
+  {
+    version: "v2.2",
+    date: "2 Januari 2027",
     items: [
       "Kacamata Hitam dihapus dari permainan (total kini 12 alat umum + Mirror eksklusif Tactical).",
       "Giliran pertama di awal pertandingan kini diacak otomatis (pemain yang mulai menembak dipilih secara acak di mode Online, Lokal, Teamers, & Vs Dealer).",

@@ -66,8 +66,8 @@ export const ALL_CHARACTER_IDS: CharacterId[] = [
   "giant",
 ];
 
-/** Unlock all 5 characters (Default, Attacker, Tactical, Defender, Giant) */
-export const NON_DEFAULT_CHARACTERS_LOCKED = false;
+/** Temporarily disable/lock all characters except Default (flip to false to unlock) */
+export const NON_DEFAULT_CHARACTERS_LOCKED = true;
 
 export function isCharacterLocked(id: CharacterId): boolean {
   return NON_DEFAULT_CHARACTERS_LOCKED && id !== "default";
@@ -99,10 +99,12 @@ export function applyCharacterStartBonuses(player: PlayerState): void {
   player.selfShots = 0;
   setVestCharges(player, 0);
   if (player.isDealer || !player.character) return;
-  if (player.character === "tactical") {
+  const effectiveChar = sanitizeCharacter(player.character);
+  player.character = effectiveChar;
+  if (effectiveChar === "tactical") {
     player.items = ["mirror"];
     player.protectedSlots = [0];
-  } else if (player.character === "giant") {
+  } else if (effectiveChar === "giant") {
     player.maxHp += 1;
     player.hp = player.maxHp;
     setVestCharges(player, 1);
