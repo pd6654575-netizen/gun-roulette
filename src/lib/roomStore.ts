@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { grantMatchReward } from "./accountStore";
 import { ensureRoomsSchema, getDbPool, hasDatabaseUrl } from "./db";
 import {
   addRandomShellAndSpin,
@@ -41,6 +42,7 @@ import type {
   GamePhase,
   ItemId,
   LogEntry,
+  MatchRewardSummary,
   OnlineRoomMode,
   OnlineRoomSnapshot,
   PlayerEmote,
@@ -118,6 +120,8 @@ interface InternalRoom {
   privatePeeks: Record<number, { shell: Shell; nonce: number } | null>;
   privateWalkie: Record<number, { intel: WalkieIntel; nonce: number } | null>;
   pending: PendingTransition | null;
+  rewardsGranted?: boolean;
+  matchRewards?: Record<number, MatchRewardSummary>;
   seq: number;
   createdAt: number;
   updatedAt: number;
@@ -1283,8 +1287,107 @@ export function serializeRoom(
     myPeekNonce: peekEntry?.nonce ?? 0,
     myWalkieIntel: walkieEntry?.intel ?? null,
     myWalkieNonce: walkieEntry?.nonce ?? 0,
+    myReward:
+      viewerId !== null ? room.matchRewards?.[viewerId] ?? null : null,
     updatedAt: room.updatedAt,
   };
+}
+
+interface RewardJobItem {
+  playerId: number;
+  userId: string;
+  fallbackName: string;
+  won: boolean;
+  damageDealt: number;
+  liveHitsDealt: number;
+}
+
+function collectRewardJobs(room: InternalRoom): RewardJobItem[] {
+  const userIds = room.playerUserIds ?? {};
+  const teamers = isTeamersRoom(room);
+  const winner = room.players.find((p) => p.id === room.winnerId);
+  const humansWonTeamers = Boolean(winner && !winner.isDealer);
+
+  const jobs: RewardJobItem[] = [];
+  for (const p of room.players) {
+    if (p.isDealer) continue;
+    const uid = userIds[p.id];
+    if (!uid) continue;
+    const won = teamers ? humansWonTeamers : p.id === room.winnerId;
+    jobs.push({
+      playerId: p.id,
+      userId: uid,
+      fallbackName: p.name,
+      won,
+      damageDealt: p.stats?.damageDealt ?? 0,
+      liveHitsDealt: p.stats?.liveHitsDealt ?? 0,
+    });
+  }
+  return jobs;
+}
+
+async function processRewardJobs(code: string, jobs: RewardJobItem[]) {
+  if (jobs.length === 0) return;
+  const rewards: Record<number, MatchRewardSummary> = {};
+  await Promise.all(
+    jobs.map(async (job) => {
+      try {
+        rewards[job.playerId] = await grantMatchReward({
+          userId: job.userId,
+          fallbackName: job.fallbackName,
+          won: job.won,
+          damageDealt: job.damageDealt,
+          liveHitsDealt: job.liveHitsDealt,
+        });
+      } catch (err) {
+        console.error("[account] Gagal memberi reward match:", err);
+      }
+    })
+  );
+  if (Object.keys(rewards).length === 0) return;
+
+  // Save granted rewards back into the room snapshot (if still in gameover) so SSE delivers myReward
+  if (!hasDatabaseUrl()) {
+    const store = getMemStore();
+    const room = store.get(code);
+    if (room && room.phase === "gameover") {
+      room.matchRewards = { ...(room.matchRewards ?? {}), ...rewards };
+      room.updatedAt = Date.now();
+      notifyRoom(code);
+    }
+    return;
+  }
+
+  const client = await getDbPool().connect();
+  let shouldNotify = false;
+  try {
+    await client.query("BEGIN");
+    const res = await client.query<{ state: InternalRoom }>(
+      "SELECT state FROM game_rooms WHERE code = $1 FOR UPDATE",
+      [code]
+    );
+    const room = res.rows[0]?.state ?? null;
+    if (room && room.phase === "gameover") {
+      room.matchRewards = { ...(room.matchRewards ?? {}), ...rewards };
+      room.updatedAt = Date.now();
+      await client.query(
+        `UPDATE game_rooms
+            SET version = version + 1,
+                state = $2::jsonb,
+                updated_at = $3
+          WHERE code = $1`,
+        [code, JSON.stringify(room), room.updatedAt]
+      );
+      shouldNotify = true;
+    }
+    await client.query("COMMIT");
+    if (shouldNotify) notifyRoom(code);
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    console.error("[account] Gagal menyimpan myReward ke room:", err);
+  } finally {
+    client.release();
+  }
 }
 
 /** Transaction helper: locks row FOR UPDATE on Postgres or runs directly in memory */
@@ -1303,12 +1406,24 @@ async function withRoomTransaction<T>(
     const room = store.get(code) ?? null;
     if (room) advancePending(room);
     const outcome = await fn(room);
+    let rewardJobs: RewardJobItem[] = [];
+    let shouldSave = Boolean(outcome.save);
+    if (!outcome.delete && room && room.phase === "gameover" && !room.rewardsGranted) {
+      room.rewardsGranted = true;
+      room.matchRewards = room.matchRewards ?? {};
+      room.updatedAt = Date.now();
+      rewardJobs = collectRewardJobs(room);
+      shouldSave = true;
+    }
     if (outcome.delete) {
       store.delete(code);
       getListenerMap().delete(code);
-    } else if (outcome.save && room) {
+    } else if (shouldSave && room) {
       store.set(code, room);
       notifyRoom(code);
+    }
+    if (rewardJobs.length > 0) {
+      await processRewardJobs(code, rewardJobs);
     }
     return outcome.result;
   }
@@ -1316,6 +1431,8 @@ async function withRoomTransaction<T>(
   await ensureRoomsSchema();
   const client = await getDbPool().connect();
   let shouldNotify = false;
+  let rewardJobs: RewardJobItem[] = [];
+  let resultValue!: T;
   try {
     await client.query("BEGIN");
     const res = await client.query<{ state: InternalRoom }>(
@@ -1326,11 +1443,20 @@ async function withRoomTransaction<T>(
     const pendingChanged = room ? advancePending(room) : false;
 
     const outcome = await fn(room);
+    resultValue = outcome.result;
+    let rewardFlagSet = false;
+    if (!outcome.delete && room && room.phase === "gameover" && !room.rewardsGranted) {
+      room.rewardsGranted = true;
+      room.matchRewards = room.matchRewards ?? {};
+      room.updatedAt = Date.now();
+      rewardJobs = collectRewardJobs(room);
+      rewardFlagSet = true;
+    }
 
     if (outcome.delete) {
       await client.query("DELETE FROM game_rooms WHERE code = $1", [code]);
       shouldNotify = true;
-    } else if (room && (outcome.save || pendingChanged)) {
+    } else if (room && (outcome.save || pendingChanged || rewardFlagSet)) {
       await client.query(
         `UPDATE game_rooms
            SET status = $2,
@@ -1362,13 +1488,17 @@ async function withRoomTransaction<T>(
 
     await client.query("COMMIT");
     if (shouldNotify) notifyRoom(code);
-    return outcome.result;
   } catch (err) {
     await client.query("ROLLBACK").catch(() => undefined);
     throw err;
   } finally {
     client.release();
   }
+
+  if (rewardJobs.length > 0) {
+    await processRewardJobs(code, rewardJobs);
+  }
+  return resultValue;
 }
 
 export async function getRoomMeta(
@@ -2178,6 +2308,8 @@ function applyStartMatch(room: InternalRoom) {
     room.players = humans;
   }
   room.winnerId = null;
+  room.rewardsGranted = false;
+  room.matchRewards = {};
   room.logs = [];
   room.lastCallout = null;
   room.lastShot = null;

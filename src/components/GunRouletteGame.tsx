@@ -5,6 +5,7 @@ import {
   Bot,
   Check,
   CheckCircle2,
+  Coins,
   Compass,
   Copy,
   Crosshair,
@@ -70,6 +71,7 @@ import type {
   LogEntry,
   OnlineRoomMode,
   OnlineRoomSnapshot,
+  PlayerAccount,
   PlayerEmote,
   PlayerState,
   Shell,
@@ -77,6 +79,7 @@ import type {
   WalkieIntel,
 } from "@/lib/types";
 import { authClient } from "@/lib/auth/client";
+import { AccountModal } from "./AccountModal";
 import { AuthModal, type ClientAuthUser } from "./AuthModal";
 import { CharacterBadge, CharacterPicker } from "./CharacterPicker";
 import { HandcuffModal } from "./HandcuffModal";
@@ -322,6 +325,9 @@ export function GunRouletteGame() {
   const [onlineRoom, setOnlineRoom] = useState<OnlineRoomSnapshot | null>(null);
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<ClientAuthUser | null>(null);
+  const [account, setAccount] = useState<PlayerAccount | null>(null);
+  const [accountLoading, setAccountLoading] = useState<boolean>(false);
+  const [accountModalOpen, setAccountModalOpen] = useState<boolean>(false);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [authHint, setAuthHint] = useState<string | undefined>(undefined);
@@ -372,6 +378,32 @@ export function GunRouletteGame() {
     document.addEventListener("click", onPointerClick);
     return () => document.removeEventListener("click", onPointerClick);
   }, []);
+
+  const fetchAccount = useCallback(async () => {
+    setAccountLoading(true);
+    try {
+      const res = await fetch("/api/account", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as { account: PlayerAccount };
+        setAccount(data.account);
+      } else if (res.status === 401) {
+        setAccount(null);
+      }
+    } catch {
+      // Keep existing account state on transient errors
+    } finally {
+      setAccountLoading(false);
+    }
+  }, []);
+
+  // Sync account profile whenever authUser changes
+  useEffect(() => {
+    if (authUser) {
+      void fetchAccount();
+    } else {
+      setAccount(null);
+    }
+  }, [authUser, fetchAccount]);
 
   // Read invite link (?room=ABCDE) and restore existing online session on mount
   useEffect(() => {
@@ -542,6 +574,23 @@ export function GunRouletteGame() {
             : snap.winnerId === myPlayerId;
         if (didWin) sound.win();
         else sound.lose();
+        // Refresh Account Level/EXP/Gold right after server grants rewards
+        window.setTimeout(() => {
+          void fetchAccount();
+        }, 700);
+      }
+      if (snap.phase === "gameover" && snap.myReward) {
+        setAccount((prev) =>
+          prev
+            ? {
+                ...prev,
+                level: snap.myReward!.newLevel,
+                exp: snap.myReward!.newExp,
+                nextLevelExp: snap.myReward!.nextLevelExp,
+                gold: snap.myReward!.newGold,
+              }
+            : prev
+        );
       }
       lastOnlinePhaseRef.current = snap.phase;
 
@@ -562,7 +611,7 @@ export function GunRouletteGame() {
 
       setOnlineRoom(snap);
     },
-    [schedule]
+    [fetchAccount, schedule]
   );
 
   // Real-time SSE stream + polling fallback for Online rooms
@@ -2578,18 +2627,35 @@ export function GunRouletteGame() {
           </button>
           {!authLoading &&
             (authUser ? (
-              <div className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-500/35 bg-black/45 px-2.5 text-xs text-stone-200">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-500/20 font-mono text-[10px] font-bold text-amber-200 uppercase">
-                  {authUser.name.slice(0, 1)}
-                </span>
-                <span className="hidden max-w-[90px] truncate font-medium sm:inline">
-                  {authUser.name}
-                </span>
-                {authUser.role === "admin" && (
-                  <span className="hidden rounded bg-fuchsia-500/20 px-1 py-0.5 font-mono text-[8px] font-bold text-fuchsia-200 uppercase md:inline">
-                    Admin
+              <div className="inline-flex h-9 items-center gap-1 rounded-xl border border-amber-500/35 bg-black/45 p-1 text-xs text-stone-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountModalOpen(true);
+                    void fetchAccount();
+                  }}
+                  title="Buka profil akun (Level, EXP, Gold)"
+                  className="inline-flex h-full items-center gap-1.5 rounded-lg px-1.5 transition hover:bg-amber-500/15"
+                >
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 font-mono text-[10px] font-bold text-amber-200 uppercase">
+                    {(account?.displayName || authUser.name).slice(0, 1)}
                   </span>
-                )}
+                  <span className="hidden rounded bg-amber-500/15 px-1 py-0.5 font-mono text-[9px] font-bold text-amber-200 sm:inline">
+                    Lv.{account?.level ?? 1}
+                  </span>
+                  <span className="hidden items-center gap-0.5 font-mono text-[10px] font-bold text-yellow-300 md:inline-flex">
+                    <Coins className="h-3 w-3" />
+                    {(account?.gold ?? 100).toLocaleString("id-ID")}
+                  </span>
+                  <span className="hidden max-w-[90px] truncate font-medium lg:inline">
+                    {account?.displayName || authUser.name}
+                  </span>
+                  {authUser.role === "admin" && (
+                    <span className="hidden rounded bg-fuchsia-500/20 px-1 py-0.5 font-mono text-[8px] font-bold text-fuchsia-200 uppercase xl:inline">
+                      Admin
+                    </span>
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -2597,11 +2663,12 @@ export function GunRouletteGame() {
                       await leaveOnlineAndReturnMenu();
                       await authClient.signOut();
                       setAuthUser(null);
+                      setAccount(null);
                     })();
                   }}
                   title="Keluar akun"
                   aria-label="Keluar akun"
-                  className="ml-0.5 rounded p-0.5 text-stone-400 transition hover:bg-red-950/60 hover:text-red-300"
+                  className="rounded p-1 text-stone-400 transition hover:bg-red-950/60 hover:text-red-300"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                 </button>
@@ -3743,6 +3810,33 @@ export function GunRouletteGame() {
               Selesai di Ronde {viewRound}
             </p>
 
+            {isOnline && onlineRoom.myReward && (
+              <div className="mt-4 rounded-2xl border border-amber-400/45 bg-gradient-to-r from-amber-500/12 via-yellow-500/10 to-amber-500/12 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-center gap-3 font-mono text-xs font-bold">
+                  <span className="text-amber-200">
+                    +{onlineRoom.myReward.expGained} EXP
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-yellow-300">
+                    <Coins className="h-3.5 w-3.5" />+
+                    {onlineRoom.myReward.goldGained} Gold
+                  </span>
+                  {onlineRoom.myReward.leveledUp && (
+                    <span className="rounded-full border border-emerald-400/50 bg-emerald-500/20 px-2 py-0.5 text-[10px] text-emerald-200">
+                      LEVEL UP! Lv.{onlineRoom.myReward.newLevel}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1.5 font-mono text-[10px] text-stone-400">
+                  Lv.{onlineRoom.myReward.newLevel} · {onlineRoom.myReward.newExp}/
+                  {onlineRoom.myReward.nextLevelExp} EXP · Total{" "}
+                  {onlineRoom.myReward.newGold.toLocaleString("id-ID")} Gold
+                  {onlineRoom.myReward.levelUpBonusGold > 0
+                    ? ` (termasuk +${onlineRoom.myReward.levelUpBonusGold} bonus Level Up)`
+                    : ""}
+                </div>
+              </div>
+            )}
+
             <div className="mt-5 grid grid-cols-2 gap-2.5 text-left sm:grid-cols-3">
               {viewPlayers.map((p) => (
                 <div
@@ -3949,6 +4043,21 @@ export function GunRouletteGame() {
         onAuthenticated={(user) => {
           setAuthUser(user);
           setOnlineError(null);
+        }}
+      />
+
+      <AccountModal
+        open={accountModalOpen}
+        onClose={() => setAccountModalOpen(false)}
+        user={authUser}
+        account={account}
+        loading={accountLoading}
+        onAccountUpdated={(updated) => setAccount(updated)}
+        onSignOut={async () => {
+          await leaveOnlineAndReturnMenu();
+          await authClient.signOut();
+          setAuthUser(null);
+          setAccount(null);
         }}
       />
 

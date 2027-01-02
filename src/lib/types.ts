@@ -53,6 +53,34 @@ export interface ItemDef {
   maxPlayers?: number;
 }
 
+export interface PlayerAccount {
+  userId: string;
+  displayName: string;
+  level: number;
+  exp: number;
+  nextLevelExp: number;
+  gold: number;
+  matchesPlayed: number;
+  wins: number;
+  losses: number;
+  totalDamage: number;
+  totalHits: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface MatchRewardSummary {
+  won: boolean;
+  expGained: number;
+  goldGained: number;
+  levelUpBonusGold: number;
+  leveledUp: boolean;
+  newLevel: number;
+  newExp: number;
+  nextLevelExp: number;
+  newGold: number;
+}
+
 export interface PlayerStats {
   shotsFired: number;
   liveHitsDealt: number;
@@ -192,5 +220,6 @@ export interface OnlineRoomSnapshot {
   myPeekNonce: number;
   myWalkieIntel: WalkieIntel | null;
   myWalkieNonce: number;
+  myReward?: MatchRewardSummary | null;
   updatedAt: number;
 }

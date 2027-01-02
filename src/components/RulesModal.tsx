@@ -28,9 +28,17 @@ const LATEST_UPDATE_DATE = "2 Januari 2027";
 
 const CHANGELOG: UpdateEntry[] = [
   {
-    version: "v2.0",
+    version: "v2.1",
     date: "2 Januari 2027",
     tag: "Terbaru",
+    items: [
+      "Sistem Akun Pemain (Account Profile) tersimpan di Neon Postgres: profil nama tampilan (bisa diedit), Level, progress EXP, Gold awal 100, serta statistik Online (Total Match, Menang, Kalah, Winrate, Total Damage, Hit LIVE).",
+      "Reward otomatis di akhir pertandingan Multiplayer Online (PvP & Teamers): Menang +120 EXP & +75 Gold, Kalah +50 EXP & +25 Gold, bonus +10 EXP per hit LIVE (maks. +50), serta bonus +50 Gold tiap naik level.",
+    ],
+  },
+  {
+    version: "v2.0",
+    date: "2 Januari 2027",
     items: [
       "Sistem Autentikasi (Neon Auth — Managed Better Auth): daftar, masuk, keluar, dan sesi aman HttpOnly untuk Multiplayer Online.",
       "Otorisasi Ketat (RBAC & Ownership): setiap kursi room terikat ke akun pengguna (cegah spoofing playerId), akses room & SSE dibatasi anggota room, aksi Host (Mulai, Kick, Skip Intro, Rematch) diverifikasi server, serta endpoint khusus Admin (/api/admin/rooms).",
