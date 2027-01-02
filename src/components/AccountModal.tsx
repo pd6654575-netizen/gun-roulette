@@ -5,6 +5,7 @@ import {
   Check,
   Coins,
   Flame,
+  History,
   Loader2,
   LogOut,
   Pencil,
@@ -13,7 +14,7 @@ import {
   Trophy,
   X,
 } from "lucide-react";
-import type { PlayerAccount } from "@/lib/types";
+import type { MatchHistoryEntry, PlayerAccount } from "@/lib/types";
 import type { ClientAuthUser } from "./AuthModal";
 
 interface AccountModalProps {
@@ -21,9 +22,23 @@ interface AccountModalProps {
   onClose: () => void;
   user: ClientAuthUser | null;
   account: PlayerAccount | null;
+  history: MatchHistoryEntry[];
   loading?: boolean;
   onAccountUpdated: (account: PlayerAccount) => void;
   onSignOut: () => Promise<void> | void;
+}
+
+function formatPlayedAt(ts: number): string {
+  try {
+    return new Date(ts).toLocaleString("id-ID", {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "";
+  }
 }
 
 export function AccountModal({
@@ -31,10 +46,12 @@ export function AccountModal({
   onClose,
   user,
   account,
+  history,
   loading = false,
   onAccountUpdated,
   onSignOut,
 }: AccountModalProps) {
+  const [tab, setTab] = useState<"profile" | "history">("profile");
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState("");
   const [saving, setSaving] = useState(false);
@@ -217,84 +234,174 @@ export function AccountModal({
           </div>
         ) : (
           <>
-            {/* Level, EXP, Gold */}
-            <div className="mt-5 grid grid-cols-2 gap-2.5">
-              <div className="rounded-2xl border border-amber-500/35 bg-black/45 p-3.5">
-                <div className="flex items-center justify-between text-[11px] text-amber-200/80">
-                  <span className="font-mono uppercase tracking-wider">Level</span>
-                  <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                </div>
-                <div className="mt-1 font-display text-2xl font-extrabold text-amber-100">
-                  Lv. {level}
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-yellow-500/35 bg-black/45 p-3.5">
-                <div className="flex items-center justify-between text-[11px] text-yellow-200/80">
-                  <span className="font-mono uppercase tracking-wider">Gold</span>
-                  <Coins className="h-3.5 w-3.5 text-yellow-300" />
-                </div>
-                <div className="mt-1 font-display text-2xl font-extrabold text-yellow-200">
-                  {gold.toLocaleString("id-ID")}
-                </div>
-              </div>
+            {/* Tabs */}
+            <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-xl bg-black/45 p-1">
+              <button
+                type="button"
+                onClick={() => setTab("profile")}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+                  tab === "profile"
+                    ? "bg-amber-500/20 text-amber-200"
+                    : "text-stone-400 hover:text-stone-200"
+                }`}
+              >
+                <Trophy className="h-3.5 w-3.5" />
+                Profil & Statistik
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("history")}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+                  tab === "history"
+                    ? "bg-amber-500/20 text-amber-200"
+                    : "text-stone-400 hover:text-stone-200"
+                }`}
+              >
+                <History className="h-3.5 w-3.5" />
+                Riwayat ({history.length})
+              </button>
             </div>
 
-            {/* EXP Progress */}
-            <div className="mt-3 rounded-2xl border border-stone-800 bg-black/45 p-3.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-mono uppercase tracking-wider text-stone-400">
-                  EXP Progress
-                </span>
-                <span className="font-mono font-bold text-amber-200">
-                  {exp} / {nextLevelExp} EXP
-                </span>
-              </div>
-              <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-stone-900">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all duration-500"
-                  style={{ width: `${expPct}%` }}
-                />
-              </div>
-              <p className="mt-1.5 text-[11px] text-stone-500">
-                Butuh {Math.max(0, nextLevelExp - exp)} EXP lagi untuk naik ke Lv.{" "}
-                {level + 1} (+50 Gold bonus).
-              </p>
-            </div>
+            {tab === "profile" ? (
+              <>
+                {/* Level, EXP, Gold */}
+                <div className="mt-4 grid grid-cols-2 gap-2.5">
+                  <div className="rounded-2xl border border-amber-500/35 bg-black/45 p-3.5">
+                    <div className="flex items-center justify-between text-[11px] text-amber-200/80">
+                      <span className="font-mono uppercase tracking-wider">Level</span>
+                      <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                    </div>
+                    <div className="mt-1 font-display text-2xl font-extrabold text-amber-100">
+                      Lv. {level}
+                    </div>
+                  </div>
 
-            {/* Match Stats */}
-            <div className="mt-3">
-              <div className="mb-2 flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-stone-400">
-                <Trophy className="h-3 w-3 text-amber-300" />
-                Statistik Online
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <StatBox label="Match" value={String(matches)} />
-                <StatBox label="Menang" value={String(wins)} accent="text-emerald-300" />
-                <StatBox label="Kalah" value={String(losses)} accent="text-red-300" />
-                <StatBox label="Winrate" value={`${winrate}%`} accent="text-amber-200" />
-                <StatBox
-                  label="Damage"
-                  value={String(account?.totalDamage ?? 0)}
-                  accent="text-orange-300"
-                />
-                <StatBox
-                  label="Hit LIVE"
-                  value={String(account?.totalHits ?? 0)}
-                  accent="text-sky-300"
-                />
-              </div>
-            </div>
+                  <div className="rounded-2xl border border-yellow-500/35 bg-black/45 p-3.5">
+                    <div className="flex items-center justify-between text-[11px] text-yellow-200/80">
+                      <span className="font-mono uppercase tracking-wider">Gold</span>
+                      <Coins className="h-3.5 w-3.5 text-yellow-300" />
+                    </div>
+                    <div className="mt-1 font-display text-2xl font-extrabold text-yellow-200">
+                      {gold.toLocaleString("id-ID")}
+                    </div>
+                  </div>
+                </div>
 
-            {/* Reward Rules */}
-            <div className="mt-3 flex items-start gap-2 rounded-2xl border border-amber-500/20 bg-amber-500/5 px-3 py-2.5 text-[11px] leading-relaxed text-stone-300">
-              <Flame className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
-              <span>
-                Reward Multiplayer Online: <strong className="text-emerald-300">Menang</strong> +120 EXP &amp; +75 Gold ·{" "}
-                <strong className="text-stone-200">Kalah</strong> +50 EXP &amp; +25 Gold ·{" "}
-                bonus +10 EXP per hit LIVE (maks. +50) · naik level +50 Gold.
-              </span>
-            </div>
+                {/* EXP Progress */}
+                <div className="mt-3 rounded-2xl border border-stone-800 bg-black/45 p-3.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-mono uppercase tracking-wider text-stone-400">
+                      EXP Progress
+                    </span>
+                    <span className="font-mono font-bold text-amber-200">
+                      {exp} / {nextLevelExp} EXP
+                    </span>
+                  </div>
+                  <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-stone-900">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all duration-500"
+                      style={{ width: `${expPct}%` }}
+                    />
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-stone-500">
+                    Butuh {Math.max(0, nextLevelExp - exp)} EXP lagi untuk naik ke Lv.{" "}
+                    {level + 1} (+50 Gold bonus).
+                  </p>
+                </div>
+
+                {/* Match Stats */}
+                <div className="mt-3">
+                  <div className="mb-2 flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-stone-400">
+                    <Trophy className="h-3 w-3 text-amber-300" />
+                    Statistik Online
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <StatBox label="Match" value={String(matches)} />
+                    <StatBox label="Menang" value={String(wins)} accent="text-emerald-300" />
+                    <StatBox label="Kalah" value={String(losses)} accent="text-red-300" />
+                    <StatBox label="Winrate" value={`${winrate}%`} accent="text-amber-200" />
+                    <StatBox
+                      label="Damage"
+                      value={String(account?.totalDamage ?? 0)}
+                      accent="text-orange-300"
+                    />
+                    <StatBox
+                      label="Hit LIVE"
+                      value={String(account?.totalHits ?? 0)}
+                      accent="text-sky-300"
+                    />
+                  </div>
+                </div>
+
+                {/* Reward Rules */}
+                <div className="mt-3 flex items-start gap-2 rounded-2xl border border-amber-500/20 bg-amber-500/5 px-3 py-2.5 text-[11px] leading-relaxed text-stone-300">
+                  <Flame className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+                  <span>
+                    Reward Multiplayer Online: <strong className="text-emerald-300">Menang</strong> +120 EXP &amp; +75 Gold ·{" "}
+                    <strong className="text-stone-200">Kalah</strong> +50 EXP &amp; +25 Gold ·{" "}
+                    bonus +10 EXP per hit LIVE (maks. +50) · naik level +50 Gold.
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="mt-4 max-h-72 space-y-2 overflow-y-auto pr-0.5">
+                {history.length === 0 ? (
+                  <div className="rounded-2xl border border-stone-800 bg-black/40 px-4 py-8 text-center text-xs text-stone-400">
+                    Belum ada riwayat pertandingan Online. Selesaikan 1 match di Mode Online (PvP / Teamers) untuk melihat riwayat di sini!
+                  </div>
+                ) : (
+                  history.map((h) => (
+                    <div
+                      key={h.id}
+                      className={`rounded-2xl border p-3 ${
+                        h.result === "win"
+                          ? "border-emerald-500/35 bg-emerald-950/20"
+                          : "border-red-500/25 bg-red-950/15"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                              h.result === "win"
+                                ? "bg-emerald-500/20 text-emerald-200"
+                                : "bg-red-500/20 text-red-200"
+                            }`}
+                          >
+                            {h.result === "win" ? "Menang" : "Kalah"}
+                          </span>
+                          <span className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-[10px] text-amber-200 uppercase">
+                            {h.mode === "teamers" ? "Teamers" : "PvP"} · {h.playersCount}P
+                          </span>
+                          <span className="font-mono text-[10px] text-stone-400">
+                            #{h.roomCode}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[10px] text-stone-500">
+                          {formatPlayedAt(h.playedAt)}
+                        </span>
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+                        <span className="text-stone-300">
+                          R{h.roundReached} · DMG{" "}
+                          <strong className="text-orange-300">{h.damageDealt}</strong> · Hit{" "}
+                          <strong className="text-sky-300">{h.liveHitsDealt}</strong>
+                        </span>
+                        <span className="flex items-center gap-2 font-bold">
+                          <span className="text-amber-200">+{h.expGained} EXP</span>
+                          <span className="text-yellow-300">+{h.goldGained}G</span>
+                          {h.leveledUp && (
+                            <span className="rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] text-emerald-200">
+                              LV UP
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
           </>
         )}
 

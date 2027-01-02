@@ -1,8 +1,7 @@
 import crypto from "crypto";
-import { grantMatchReward } from "./accountStore";
+import { grantMatchReward, recordMatchHistory } from "./accountStore";
 import { ensureRoomsSchema, getDbPool, hasDatabaseUrl } from "./db";
 import {
-  addRandomShellAndSpin,
   ALL_EMOTE_IDS,
   applyCharacterStartBonuses,
   ATTACKER_KNIFE_BONUS_CHANCE,
@@ -27,6 +26,7 @@ import {
   MIN_HP,
   MIN_PLAYERS,
   pickRandomRemainingShell,
+  pickRandomStarter,
   removeItemAtIndex,
   respinRemaining,
   sanitizeCharacter,
@@ -107,7 +107,6 @@ interface InternalRoom {
   knifeBonus?: boolean;
   turnDirection?: 1 | -1;
   pendingCompassFlip?: boolean;
-  shellsMystery?: boolean;
   rotationDeg: number;
   isSpinning: boolean;
   winnerId: number | null;
@@ -346,7 +345,6 @@ function setupRound(room: InternalRoom, roundNum: number, starterId: number) {
   room.spentShells = [];
   room.overcharge = false;
   room.knifeBonus = false;
-  room.shellsMystery = false;
   room.introMeta = { live: generated.liveCount, blank: generated.blankCount };
   room.rotationDeg = Math.ceil(room.rotationDeg / 360) * 360;
   room.isSpinning = false;
@@ -915,36 +913,6 @@ function executeItemOnRoom(
     return { schedulesDealerFollowup: false };
   }
 
-  if (item === "sunglasses") {
-    const res = addRandomShellAndSpin(
-      room.chambers,
-      room.currentIndex,
-      room.totalShells
-    );
-    if (!res) {
-      restoreActorItem();
-      return { error: "Silinder sudah penuh (maks. 6 peluru)." };
-    }
-    room.chambers = res.chambers;
-    room.totalShells = res.totalShells;
-    room.currentIndex = 0;
-    room.shellsMystery = true;
-    clearPrivateIntel(room);
-    room.phase = "resolving";
-    room.isSpinning = true;
-    room.rotationDeg -= 720;
-    setSoundEvent(room, "spin");
-    setCallout(room, `KACAMATA HITAM! +${res.addedCount} PELURU`, "item");
-    pushLog(
-      room,
-      actor.name,
-      `Memakai Kacamata Hitam (+${res.addedCount} peluru acak & silinder diputar — isi LIVE/BLANK dirahasiakan!).`,
-      "item"
-    );
-    room.pending = { at: now + 1050, kind: "play_start" };
-    return { schedulesDealerFollowup: false };
-  }
-
   if (item === "compass") {
     if (room.pendingCompassFlip) {
       restoreActorItem();
@@ -1273,7 +1241,6 @@ export function serializeRoom(
     knifeBonus: Boolean(room.knifeBonus),
     turnDirection: room.turnDirection ?? 1,
     pendingCompassFlip: Boolean(room.pendingCompassFlip),
-    shellsMystery: Boolean(room.shellsMystery),
     rotationDeg: room.rotationDeg,
     isSpinning: room.isSpinning,
     winnerId: room.winnerId,
@@ -1297,6 +1264,10 @@ interface RewardJobItem {
   playerId: number;
   userId: string;
   fallbackName: string;
+  roomCode: string;
+  mode: OnlineRoomMode;
+  playersCount: number;
+  roundReached: number;
   won: boolean;
   damageDealt: number;
   liveHitsDealt: number;
@@ -1305,6 +1276,8 @@ interface RewardJobItem {
 function collectRewardJobs(room: InternalRoom): RewardJobItem[] {
   const userIds = room.playerUserIds ?? {};
   const teamers = isTeamersRoom(room);
+  const mode: OnlineRoomMode = teamers ? "teamers" : "pvp";
+  const playersCount = getHumanPlayers(room).length;
   const winner = room.players.find((p) => p.id === room.winnerId);
   const humansWonTeamers = Boolean(winner && !winner.isDealer);
 
@@ -1318,6 +1291,10 @@ function collectRewardJobs(room: InternalRoom): RewardJobItem[] {
       playerId: p.id,
       userId: uid,
       fallbackName: p.name,
+      roomCode: room.code,
+      mode,
+      playersCount,
+      roundReached: room.round,
       won,
       damageDealt: p.stats?.damageDealt ?? 0,
       liveHitsDealt: p.stats?.liveHitsDealt ?? 0,
@@ -1332,15 +1309,29 @@ async function processRewardJobs(code: string, jobs: RewardJobItem[]) {
   await Promise.all(
     jobs.map(async (job) => {
       try {
-        rewards[job.playerId] = await grantMatchReward({
+        const reward = await grantMatchReward({
           userId: job.userId,
           fallbackName: job.fallbackName,
           won: job.won,
           damageDealt: job.damageDealt,
           liveHitsDealt: job.liveHitsDealt,
         });
+        rewards[job.playerId] = reward;
+        await recordMatchHistory({
+          userId: job.userId,
+          roomCode: job.roomCode,
+          mode: job.mode,
+          won: job.won,
+          playersCount: job.playersCount,
+          roundReached: job.roundReached,
+          damageDealt: job.damageDealt,
+          liveHitsDealt: job.liveHitsDealt,
+          expGained: reward.expGained,
+          goldGained: reward.goldGained,
+          leveledUp: reward.leveledUp,
+        });
       } catch (err) {
-        console.error("[account] Gagal memberi reward match:", err);
+        console.error("[account] Gagal memberi reward / riwayat match:", err);
       }
     })
   );
@@ -2319,9 +2310,18 @@ function applyStartMatch(room: InternalRoom) {
   room.knifeBonus = false;
   room.turnDirection = 1;
   room.pendingCompassFlip = false;
-  room.shellsMystery = false;
   room.status = "playing";
-  setupRound(room, 1, humans[0].id);
+  const starter = pickRandomStarter(room.players, teamers);
+  if (teamers) {
+    room.teamCursor = starter.teamCursor;
+  }
+  setupRound(room, 1, starter.starterId);
+  pushLog(
+    room,
+    "Meja",
+    `Giliran pertama diacak: ${starter.starterName} mulai menembak!`,
+    "system"
+  );
 }
 
 export async function startRoomMatch(

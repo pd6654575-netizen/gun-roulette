@@ -12,8 +12,6 @@ interface ShellTrayProps {
   showOddsHint: boolean;
   onToggleOddsHint: () => void;
   roomCode?: string;
-  /** True after Kacamata Hitam hides exact LIVE/BLANK breakdown */
-  shellsMystery?: boolean;
 }
 
 export function ShellTray({
@@ -25,7 +23,6 @@ export function ShellTray({
   showOddsHint,
   onToggleOddsHint,
   roomCode,
-  shellsMystery = false,
 }: ShellTrayProps) {
   const totalRemaining = liveRemaining + blankRemaining;
 
@@ -40,7 +37,7 @@ export function ShellTray({
           <div className="flex items-center gap-1 md:gap-1.5" title="Peluru LIVE tersisa">
             <span className="inline-block h-2.5 w-2.5 rounded-full bg-gradient-to-br from-red-400 to-red-700 shadow-[0_0_8px_rgba(229,72,58,0.65)] md:h-3 md:w-3" />
             <span className="font-mono text-xs font-bold text-red-300 md:text-sm">
-              {shellsMystery ? "?" : liveRemaining}
+              {liveRemaining}
             </span>
             <span className="hidden text-[11px] uppercase tracking-wider text-stone-400 sm:inline">
               Live
@@ -52,18 +49,13 @@ export function ShellTray({
           <div className="flex items-center gap-1 md:gap-1.5" title="Peluru BLANK tersisa">
             <span className="inline-block h-2.5 w-2.5 rounded-full bg-gradient-to-br from-sky-200 to-sky-600 shadow-[0_0_8px_rgba(94,165,201,0.55)] md:h-3 md:w-3" />
             <span className="font-mono text-xs font-bold text-sky-300 md:text-sm">
-              {shellsMystery ? "?" : blankRemaining}
+              {blankRemaining}
             </span>
             <span className="hidden text-[11px] uppercase tracking-wider text-stone-400 sm:inline">
               Blank
             </span>
           </div>
 
-          {shellsMystery && (
-            <span className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-              {totalRemaining} total
-            </span>
-          )}
         </div>
       </div>
 
@@ -100,11 +92,7 @@ export function ShellTray({
             <>
               <Eye className="h-3 w-3 text-amber-300 md:h-3.5 md:w-3.5" />
               <span>
-                {totalRemaining > 0
-                  ? shellsMystery
-                    ? "??% LIVE"
-                    : `${livePct}% LIVE`
-                  : "KOSONG"}
+                {totalRemaining > 0 ? `${livePct}% LIVE` : "KOSONG"}
               </span>
             </>
           ) : (

@@ -232,12 +232,6 @@ class SoundEngine {
     this.playTone(1975.5, 1965, 0.26, "triangle", 0.04, 0.008);
   }
 
-  /** Cool metallic snap + low shimmer for Kacamata Hitam */
-  public sunglasses() {
-    this.playTone(660, 440, 0.06, "triangle", 0.09, 0);
-    this.playTone(320, 620, 0.12, "sine", 0.08, 0.06);
-  }
-
   /** Whirring dial click for Kompas direction flip */
   public compass() {
     this.playTone(520, 880, 0.09, "triangle", 0.09, 0);

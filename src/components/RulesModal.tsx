@@ -28,9 +28,19 @@ const LATEST_UPDATE_DATE = "2 Januari 2027";
 
 const CHANGELOG: UpdateEntry[] = [
   {
-    version: "v2.1",
+    version: "v2.2",
     date: "2 Januari 2027",
     tag: "Terbaru",
+    items: [
+      "Kacamata Hitam dihapus dari permainan (total kini 12 alat umum + Mirror eksklusif Tactical).",
+      "Giliran pertama di awal pertandingan kini diacak otomatis (pemain yang mulai menembak dipilih secara acak di mode Online, Lokal, Teamers, & Vs Dealer).",
+      "Riwayat Permainan ditambahkan di tab Riwayat pada profil Akun (tersimpan di Neon Postgres: hasil Menang/Kalah, mode, kode room, ronde, DMG, hit LIVE, +EXP, +Gold, dan status Level Up).",
+      "Semua 5 Karakter (Default, Attacker, Tactical, Defender, Giant) kini dibuka penuh. Tactical mendapat 1 Mirror kebal curi di awal permainan untuk menyalin 1 item saat ini (diperbaiki juga untuk mode Lokal & Vs Dealer).",
+    ],
+  },
+  {
+    version: "v2.1",
+    date: "2 Januari 2027",
     items: [
       "Sistem Akun Pemain (Account Profile) tersimpan di Neon Postgres: profil nama tampilan (bisa diedit), Level, progress EXP, Gold awal 100, serta statistik Online (Total Match, Menang, Kalah, Winrate, Total Damage, Hit LIVE).",
       "Reward otomatis di akhir pertandingan Multiplayer Online (PvP & Teamers): Menang +120 EXP & +75 Gold, Kalah +50 EXP & +25 Gold, bonus +10 EXP per hit LIVE (maks. +50), serta bonus +50 Gold tiap naik level.",

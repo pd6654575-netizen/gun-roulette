@@ -1,5 +1,10 @@
 import { getDbPool, hasDatabaseUrl } from "./db";
-import type { MatchRewardSummary, PlayerAccount } from "./types";
+import type {
+  MatchHistoryEntry,
+  MatchRewardSummary,
+  OnlineRoomMode,
+  PlayerAccount,
+} from "./types";
 
 const STARTING_GOLD = 100;
 const WIN_EXP = 120;
@@ -16,7 +21,9 @@ export function expForNextLevel(level: number): number {
 
 type GlobalWithAccounts = typeof globalThis & {
   __gunRouletteAccountsSchemaReady?: Promise<void>;
+  __gunRouletteHistorySchemaReady?: Promise<void>;
   __gunRouletteAccountsFallback?: Map<string, Omit<PlayerAccount, "nextLevelExp">>;
+  __gunRouletteHistoryFallback?: Map<string, MatchHistoryEntry[]>;
 };
 
 function getMemAccounts() {
@@ -25,6 +32,14 @@ function getMemAccounts() {
     g.__gunRouletteAccountsFallback = new Map();
   }
   return g.__gunRouletteAccountsFallback;
+}
+
+function getMemHistory() {
+  const g = globalThis as GlobalWithAccounts;
+  if (!g.__gunRouletteHistoryFallback) {
+    g.__gunRouletteHistoryFallback = new Map();
+  }
+  return g.__gunRouletteHistoryFallback;
 }
 
 function toPublicAccount(raw: Omit<PlayerAccount, "nextLevelExp">): PlayerAccount {
@@ -62,6 +77,153 @@ export async function ensureAccountsSchema(): Promise<void> {
     });
   }
   return g.__gunRouletteAccountsSchemaReady;
+}
+
+export async function ensureMatchHistorySchema(): Promise<void> {
+  if (!hasDatabaseUrl()) return;
+  const g = globalThis as GlobalWithAccounts;
+  if (!g.__gunRouletteHistorySchemaReady) {
+    g.__gunRouletteHistorySchemaReady = (async () => {
+      const pool = getDbPool();
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS match_history (
+          id BIGSERIAL PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          room_code TEXT NOT NULL,
+          mode TEXT NOT NULL,
+          result TEXT NOT NULL,
+          players_count INTEGER NOT NULL,
+          round_reached INTEGER NOT NULL,
+          damage_dealt INTEGER NOT NULL DEFAULT 0,
+          live_hits_dealt INTEGER NOT NULL DEFAULT 0,
+          exp_gained INTEGER NOT NULL DEFAULT 0,
+          gold_gained INTEGER NOT NULL DEFAULT 0,
+          leveled_up BOOLEAN NOT NULL DEFAULT FALSE,
+          played_at BIGINT NOT NULL
+        );
+      `);
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_match_history_user_played
+          ON match_history (user_id, played_at DESC);
+      `);
+    })().catch((err) => {
+      g.__gunRouletteHistorySchemaReady = undefined;
+      throw err;
+    });
+  }
+  return g.__gunRouletteHistorySchemaReady;
+}
+
+interface HistoryRow {
+  id: string | number;
+  room_code: string;
+  mode: string;
+  result: string;
+  players_count: number;
+  round_reached: number;
+  damage_dealt: number;
+  live_hits_dealt: number;
+  exp_gained: number;
+  gold_gained: number;
+  leveled_up: boolean;
+  played_at: string | number;
+}
+
+function rowToHistory(r: HistoryRow): MatchHistoryEntry {
+  return {
+    id: String(r.id),
+    roomCode: r.room_code,
+    mode: r.mode === "teamers" ? "teamers" : "pvp",
+    result: r.result === "win" ? "win" : "loss",
+    playersCount: Number(r.players_count),
+    roundReached: Number(r.round_reached),
+    damageDealt: Number(r.damage_dealt),
+    liveHitsDealt: Number(r.live_hits_dealt),
+    expGained: Number(r.exp_gained),
+    goldGained: Number(r.gold_gained),
+    leveledUp: Boolean(r.leveled_up),
+    playedAt: Number(r.played_at),
+  };
+}
+
+export async function recordMatchHistory(params: {
+  userId: string;
+  roomCode: string;
+  mode: OnlineRoomMode;
+  won: boolean;
+  playersCount: number;
+  roundReached: number;
+  damageDealt: number;
+  liveHitsDealt: number;
+  expGained: number;
+  goldGained: number;
+  leveledUp: boolean;
+}): Promise<void> {
+  const now = Date.now();
+  const result = params.won ? "win" : "loss";
+  if (!hasDatabaseUrl()) {
+    const store = getMemHistory();
+    const list = store.get(params.userId) ?? [];
+    list.unshift({
+      id: `mem-${now}-${Math.random().toString(36).slice(2, 7)}`,
+      roomCode: params.roomCode,
+      mode: params.mode,
+      result,
+      playersCount: params.playersCount,
+      roundReached: params.roundReached,
+      damageDealt: Math.max(0, params.damageDealt),
+      liveHitsDealt: Math.max(0, params.liveHitsDealt),
+      expGained: params.expGained,
+      goldGained: params.goldGained,
+      leveledUp: params.leveledUp,
+      playedAt: now,
+    });
+    store.set(params.userId, list.slice(0, 50));
+    return;
+  }
+
+  await ensureMatchHistorySchema();
+  await getDbPool().query(
+    `INSERT INTO match_history (
+       user_id, room_code, mode, result, players_count, round_reached,
+       damage_dealt, live_hits_dealt, exp_gained, gold_gained, leveled_up, played_at
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    [
+      params.userId,
+      params.roomCode,
+      params.mode,
+      result,
+      Math.max(1, params.playersCount),
+      Math.max(1, params.roundReached),
+      Math.max(0, params.damageDealt),
+      Math.max(0, params.liveHitsDealt),
+      Math.max(0, params.expGained),
+      Math.max(0, params.goldGained),
+      Boolean(params.leveledUp),
+      now,
+    ]
+  );
+}
+
+export async function getMatchHistory(
+  userId: string,
+  limit = 20
+): Promise<MatchHistoryEntry[]> {
+  const safeLimit = Math.max(1, Math.min(50, Math.round(limit)));
+  if (!hasDatabaseUrl()) {
+    return (getMemHistory().get(userId) ?? []).slice(0, safeLimit);
+  }
+  await ensureMatchHistorySchema();
+  const res = await getDbPool().query<HistoryRow>(
+    `SELECT id, room_code, mode, result, players_count, round_reached,
+            damage_dealt, live_hits_dealt, exp_gained, gold_gained, leveled_up, played_at
+       FROM match_history
+      WHERE user_id = $1
+      ORDER BY played_at DESC
+      LIMIT $2`,
+    [userId, safeLimit]
+  );
+  return res.rows.map(rowToHistory);
 }
 
 function cleanDisplayName(name: string): string {

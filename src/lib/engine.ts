@@ -66,8 +66,8 @@ export const ALL_CHARACTER_IDS: CharacterId[] = [
   "giant",
 ];
 
-/** Temporarily lock all characters except Default (flip to false to unlock) */
-export const NON_DEFAULT_CHARACTERS_LOCKED = true;
+/** Unlock all 5 characters (Default, Attacker, Tactical, Defender, Giant) */
+export const NON_DEFAULT_CHARACTERS_LOCKED = false;
 
 export function isCharacterLocked(id: CharacterId): boolean {
   return NON_DEFAULT_CHARACTERS_LOCKED && id !== "default";
@@ -201,13 +201,6 @@ export const ITEM_DEFS: Record<ItemId, ItemDef> = {
     description:
       "Melewati giliran kamu sendiri tanpa menembak sama sekali lalu meneruskan ke pemain selanjutnya, sebagai gantinya mendapat +1 item acak tambahan.",
   },
-  sunglasses: {
-    id: "sunglasses",
-    name: "Kacamata Hitam",
-    shortLabel: "+1–2 Peluru",
-    description:
-      "Menambahkan 1–2 peluru tambahan (LIVE atau BLANK) lalu silinder diputar secara acak tanpa mengetahui isi peluru Blank atau Live.",
-  },
   compass: {
     id: "compass",
     name: "Kompas",
@@ -241,7 +234,6 @@ export const ALL_ITEM_IDS: ItemId[] = [
   "handcuffs",
   "lighter",
   "bell",
-  "sunglasses",
   "compass",
 ];
 
@@ -297,35 +289,19 @@ export function generateRoundCylinder(
   };
 }
 
-/** Add 1-2 random shells (LIVE/BLANK) to remaining cylinder and shuffle all active chambers into slots 0..N-1 */
-export function addRandomShellAndSpin(
-  chambers: ChamberState[],
-  currentIndex: number,
-  totalShells: number
-): {
-  chambers: ChamberState[];
-  totalShells: number;
-  addedCount: number;
-} | null {
-  const active = chambers
-    .slice(currentIndex, totalShells)
-    .filter((c): c is Shell => c !== "empty");
-  const roomLeft = CYLINDER_SIZE - active.length;
-  if (roomLeft <= 0) return null;
-  const addedCount = roomLeft >= 2 ? (Math.random() < 0.5 ? 1 : 2) : 1;
-  const extra: Shell[] = [];
-  for (let i = 0; i < addedCount; i++) {
-    extra.push(Math.random() < 0.5 ? "live" : "blank");
-  }
-  const nextActive = shuffle([...active, ...extra]);
-  const nextChambers: ChamberState[] = [...nextActive];
-  while (nextChambers.length < CYLINDER_SIZE) {
-    nextChambers.push("empty");
-  }
+/** Pick a random starting player when a match begins. In Teamers, picks a random human teammate. */
+export function pickRandomStarter(
+  players: PlayerState[],
+  teamers = false
+): { starterId: number; teamCursor: number; starterName: string } {
+  const pool = teamers ? players.filter((p) => !p.isDealer) : players;
+  const list = pool.length > 0 ? pool : players;
+  const idx = Math.floor(Math.random() * list.length);
+  const picked = list[idx];
   return {
-    chambers: nextChambers,
-    totalShells: nextActive.length,
-    addedCount,
+    starterId: picked.id,
+    teamCursor: teamers ? idx : 0,
+    starterName: picked.name,
   };
 }
 
@@ -550,7 +526,6 @@ export function isItemDisabledForPlayer(params: {
   if (item === "knife") return overcharge;
   if (item === "pocket_watch") return remainingTotal < 2;
   if (item === "walkie_talkie") return remainingTotal < 1;
-  if (item === "sunglasses") return remainingTotal >= CYLINDER_SIZE;
   if (item === "gloves") return getStealablePlayers(players, actor.id).length === 0;
   if (item === "handcuffs") return getHandcuffablePlayers(players, actor.id).length === 0;
   if (item === "lighter") return getLighterTargets(players, actor.id).length === 0;
@@ -650,10 +625,11 @@ export function decideDealerAction(params: {
     }
   }
 
-  // Steal non-gloves item with Sarung Tangan
+  // Steal non-gloves, non-protected item with Sarung Tangan
+  const rivalProtected = new Set(rival.protectedSlots ?? []);
   if (
     has("gloves") &&
-    rival.items.some((it) => it !== "gloves") &&
+    rival.items.some((it, idx) => it !== "gloves" && !rivalProtected.has(idx)) &&
     difficulty !== "rookie"
   ) {
     const priority: ItemId[] = [
@@ -668,6 +644,7 @@ export function decideDealerAction(params: {
     let bestIdx = -1;
     let bestRank = 999;
     rival.items.forEach((it, idx) => {
+      if (rivalProtected.has(idx)) return;
       const rank = priority.indexOf(it);
       if (rank !== -1 && rank < bestRank) {
         bestRank = rank;
@@ -736,15 +713,6 @@ export function decideDealerAction(params: {
     Math.random() < (difficulty === "high_roller" ? 0.7 : 0.45)
   ) {
     return { type: "item", item: "lever" };
-  }
-
-  if (
-    has("sunglasses") &&
-    total < CYLINDER_SIZE &&
-    difficulty !== "rookie" &&
-    Math.random() < 0.3
-  ) {
-    return { type: "item", item: "sunglasses" };
   }
 
   if (

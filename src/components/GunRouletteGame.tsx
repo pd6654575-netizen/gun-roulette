@@ -31,7 +31,6 @@ import {
   Zap,
 } from "lucide-react";
 import {
-  addRandomShellAndSpin,
   ALL_EMOTE_IDS,
   applyCharacterStartBonuses,
   ATTACKER_KNIFE_BONUS_CHANCE,
@@ -54,6 +53,7 @@ import {
   ITEM_DEFS,
   makeUnorderedPreviewChambers,
   pickRandomRemainingShell,
+  pickRandomStarter,
   removeItemAtIndex,
   respinRemaining,
   setVestCharges,
@@ -69,6 +69,7 @@ import type {
   GamePhase,
   ItemId,
   LogEntry,
+  MatchHistoryEntry,
   OnlineRoomMode,
   OnlineRoomSnapshot,
   PlayerAccount,
@@ -287,7 +288,6 @@ export function GunRouletteGame() {
   const [knifeBonus, setKnifeBonus] = useState<boolean>(false);
   const [turnDirection, setTurnDirection] = useState<1 | -1>(1);
   const [pendingCompassFlip, setPendingCompassFlip] = useState<boolean>(false);
-  const [shellsMystery, setShellsMystery] = useState<boolean>(false);
   const [winnerId, setWinnerId] = useState<number | null>(null);
   const [introMeta, setIntroMeta] = useState<{ live: number; blank: number }>({
     live: 1,
@@ -326,6 +326,7 @@ export function GunRouletteGame() {
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<ClientAuthUser | null>(null);
   const [account, setAccount] = useState<PlayerAccount | null>(null);
+  const [accountHistory, setAccountHistory] = useState<MatchHistoryEntry[]>([]);
   const [accountLoading, setAccountLoading] = useState<boolean>(false);
   const [accountModalOpen, setAccountModalOpen] = useState<boolean>(false);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
@@ -384,10 +385,17 @@ export function GunRouletteGame() {
     try {
       const res = await fetch("/api/account", { cache: "no-store" });
       if (res.ok) {
-        const data = (await res.json()) as { account: PlayerAccount };
+        const data = (await res.json()) as {
+          account: PlayerAccount;
+          history?: MatchHistoryEntry[];
+        };
         setAccount(data.account);
+        if (Array.isArray(data.history)) {
+          setAccountHistory(data.history);
+        }
       } else if (res.status === 401) {
         setAccount(null);
+        setAccountHistory([]);
       }
     } catch {
       // Keep existing account state on transient errors
@@ -402,6 +410,7 @@ export function GunRouletteGame() {
       void fetchAccount();
     } else {
       setAccount(null);
+      setAccountHistory([]);
     }
   }, [authUser, fetchAccount]);
 
@@ -534,7 +543,6 @@ export function GunRouletteGame() {
         else if (kind === "handcuffs") sound.handcuff();
         else if (kind === "lighter") sound.lighter();
         else if (kind === "bell") sound.bell();
-        else if (kind === "sunglasses") sound.sunglasses();
         else if (kind === "compass") sound.compass();
         else if (kind === "mirror") sound.mirror();
         else if (kind === "armor_block") sound.armorBlock();
@@ -757,7 +765,6 @@ export function GunRouletteGame() {
       setSpentShells([]);
       setOvercharge(false);
       setKnifeBonus(false);
-      setShellsMystery(false);
       setPrivatePeekModal(null);
       setStealModalOpen(false);
       setSoloPeekedShell(null);
@@ -834,9 +841,16 @@ export function GunRouletteGame() {
         }
       );
 
-      beginLocalRound(1, created, 0, "local");
+      const starter = pickRandomStarter(created, false);
+      beginLocalRound(1, created, starter.starterId, "local");
+      addLog(
+        1,
+        "Meja",
+        `Giliran pertama diacak: ${starter.starterName} mulai menembak!`,
+        "system"
+      );
     },
-    [beginLocalRound, clearTimers]
+    [addLog, beginLocalRound, clearTimers]
   );
 
   const startDealerMatch = useCallback(
@@ -884,9 +898,16 @@ export function GunRouletteGame() {
         ),
       ];
 
-      beginLocalRound(1, created, 0, "dealer");
+      const starter = pickRandomStarter(created, false);
+      beginLocalRound(1, created, starter.starterId, "dealer");
+      addLog(
+        1,
+        "Meja",
+        `Giliran pertama diacak: ${starter.starterName} mulai menembak!`,
+        "system"
+      );
     },
-    [beginLocalRound, clearTimers]
+    [addLog, beginLocalRound, clearTimers]
   );
 
   const startTeamersMatch = useCallback(
@@ -941,9 +962,18 @@ export function GunRouletteGame() {
         true
       );
 
-      beginLocalRound(1, [...teamPlayers, dealer], 0, "teamers");
+      const allTeamers = [...teamPlayers, dealer];
+      const starter = pickRandomStarter(allTeamers, true);
+      teamCursorRef.current = starter.teamCursor;
+      beginLocalRound(1, allTeamers, starter.starterId, "teamers");
+      addLog(
+        1,
+        "Meja",
+        `Giliran pertama diacak: ${starter.starterName} mulai menembak!`,
+        "system"
+      );
     },
-    [beginLocalRound, clearTimers]
+    [addLog, beginLocalRound, clearTimers]
   );
 
   const startTutorialMatch = useCallback(() => {
@@ -1026,7 +1056,6 @@ export function GunRouletteGame() {
     setStealModalOpen(false);
     setHandcuffModalOpen(false);
     setPendingCompassFlip(false);
-    setShellsMystery(false);
     setMobileDrawer(null);
     setUnreadChat(0);
     setShotVisual(null);
@@ -1209,9 +1238,6 @@ export function GunRouletteGame() {
   const viewPendingCompass = isOnline
     ? Boolean(onlineRoom.pendingCompassFlip)
     : pendingCompassFlip;
-  const viewShellsMystery = isOnline
-    ? Boolean(onlineRoom.shellsMystery)
-    : shellsMystery;
   const viewRotationDeg = isOnline ? onlineRoom.rotationDeg : rotationDeg;
   const viewIsSpinning = isOnline ? onlineRoom.isSpinning : isSpinning;
   const viewWinnerId = isOnline ? onlineRoom.winnerId : winnerId;
@@ -1869,13 +1895,20 @@ export function GunRouletteGame() {
             })
           : getStealablePlayers(nextPlayers, actorId)[0];
         if (!victim) return;
+        const protSet = new Set(victim.protectedSlots ?? []);
         const stealIdx =
           stealTarget &&
           stealTarget.itemIndex >= 0 &&
           stealTarget.itemIndex < victim.items.length
             ? stealTarget.itemIndex
-            : victim.items.findIndex((it) => it !== "gloves");
-        if (stealIdx === -1 || victim.items[stealIdx] === "gloves") return;
+            : victim.items.findIndex((it, idx) => it !== "gloves" && !protSet.has(idx));
+        if (
+          stealIdx === -1 ||
+          victim.items[stealIdx] === "gloves" ||
+          protSet.has(stealIdx)
+        ) {
+          return;
+        }
         const stolen = removeItemAtIndex(victim, stealIdx)!;
         actor.items.push(stolen);
         actor.stats.itemsStolen += 1;
@@ -2060,33 +2093,39 @@ export function GunRouletteGame() {
             round
           );
         }, 700);
-      } else if (item === "sunglasses") {
-        const res = addRandomShellAndSpin(chambers, currentIndex, totalShells);
-        if (!res) return;
-        sound.spin();
-        setChambers(res.chambers);
-        setTotalShells(res.totalShells);
-        setCurrentIndex(0);
-        setShellsMystery(true);
-        setPrivatePeekModal(null);
-        setSoloPeekedShell(null);
-        setSoloWalkieIntel(null);
-        setDealerKnownShell(null);
+      } else if (item === "mirror") {
+        const copyCandidates = actor.items
+          .map((it, i) => ({ it, i }))
+          .filter((x) => x.it !== "mirror");
+        if (copyCandidates.length === 0) return;
+        let targetItem: ItemId | undefined;
+        if (stealTarget && stealTarget.itemIndex !== undefined) {
+          const adjustedIdx =
+            stealTarget.itemIndex > idxInHand
+              ? stealTarget.itemIndex - 1
+              : stealTarget.itemIndex;
+          if (
+            adjustedIdx >= 0 &&
+            adjustedIdx < actor.items.length &&
+            actor.items[adjustedIdx] !== "mirror"
+          ) {
+            targetItem = actor.items[adjustedIdx];
+          }
+        }
+        const chosen = targetItem ?? copyCandidates[0].it;
+        actor.items.push(chosen);
+        sound.mirror();
         setPlayers(nextPlayers);
-        setPhase("resolving");
-        setIsSpinning(true);
-        setRotationDeg((prev) => prev - 720);
-        triggerCallout(`KACAMATA HITAM! +${res.addedCount} PELURU`, "item");
+        triggerCallout(
+          `MIRROR! SALIN ${ITEM_DEFS[chosen].name.toUpperCase()}`,
+          "item"
+        );
         addLog(
           round,
           actor.name,
-          `Memakai Kacamata Hitam (+${res.addedCount} peluru acak & silinder diputar — isi LIVE/BLANK dirahasiakan!).`,
+          `Memakai Mirror (Tactical) → menyalin ${ITEM_DEFS[chosen].name}.`,
           "item"
         );
-        schedule(() => {
-          setIsSpinning(false);
-          setPhase("playing");
-        }, 1050);
       } else if (item === "compass") {
         if (pendingCompassFlip) return;
         sound.compass();
@@ -2315,8 +2354,16 @@ export function GunRouletteGame() {
       applyCharacterStartBonuses(created);
       return created;
     });
-    beginLocalRound(1, resetPlayers, 0, mode);
-  }, [beginLocalRound, clearTimers, isOnline, mode, players, postOnline, startTutorialMatch]);
+    const starter = pickRandomStarter(resetPlayers, mode === "teamers");
+    teamCursorRef.current = starter.teamCursor;
+    beginLocalRound(1, resetPlayers, starter.starterId, mode);
+    addLog(
+      1,
+      "Meja",
+      `Giliran pertama diacak: ${starter.starterName} mulai menembak!`,
+      "system"
+    );
+  }, [addLog, beginLocalRound, clearTimers, isOnline, mode, players, postOnline, startTutorialMatch]);
 
   // Dealer AI turn (runs in optional solo Practice vs Dealer and Co-op Teamers modes)
   useEffect(() => {
@@ -2664,6 +2711,7 @@ export function GunRouletteGame() {
                       await authClient.signOut();
                       setAuthUser(null);
                       setAccount(null);
+                      setAccountHistory([]);
                     })();
                   }}
                   title="Keluar akun"
@@ -3036,7 +3084,6 @@ export function GunRouletteGame() {
                   showOddsHint={showOddsHint}
                   onToggleOddsHint={() => setShowOddsHint((v) => !v)}
                   roomCode={isOnline ? onlineRoom.code : undefined}
-                  shellsMystery={viewShellsMystery}
                 />
               </div>
               {isOnline && (
@@ -4051,6 +4098,7 @@ export function GunRouletteGame() {
         onClose={() => setAccountModalOpen(false)}
         user={authUser}
         account={account}
+        history={accountHistory}
         loading={accountLoading}
         onAccountUpdated={(updated) => setAccount(updated)}
         onSignOut={async () => {
@@ -4058,6 +4106,7 @@ export function GunRouletteGame() {
           await authClient.signOut();
           setAuthUser(null);
           setAccount(null);
+          setAccountHistory([]);
         }}
       />
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth/server";
 import {
+  getMatchHistory,
   getOrCreateAccount,
   updateAccountDisplayName,
 } from "@/lib/accountStore";
@@ -12,11 +13,11 @@ export async function GET() {
   if (authCheck.response) return authCheck.response;
 
   try {
-    const account = await getOrCreateAccount(
-      authCheck.user.id,
-      authCheck.user.name
-    );
-    return NextResponse.json({ account, user: authCheck.user });
+    const [account, history] = await Promise.all([
+      getOrCreateAccount(authCheck.user.id, authCheck.user.name),
+      getMatchHistory(authCheck.user.id, 20),
+    ]);
+    return NextResponse.json({ account, history, user: authCheck.user });
   } catch (err) {
     console.error("GET /api/account failed:", err);
     return NextResponse.json(

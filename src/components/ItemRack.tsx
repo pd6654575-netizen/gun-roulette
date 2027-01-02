@@ -8,7 +8,6 @@ import {
   Copy,
   CupSoda,
   Flame,
-  Glasses,
   Hand,
   Lock,
   Pill,
@@ -49,7 +48,6 @@ export const ITEM_ICON: Record<
   handcuffs: Lock,
   lighter: Flame,
   bell: Bell,
-  sunglasses: Glasses,
   compass: Compass,
   mirror: Copy,
 };
@@ -66,7 +64,6 @@ export const ITEM_ACCENT: Record<ItemId, string> = {
   handcuffs: "text-indigo-300 border-indigo-400/45 hover:border-indigo-300/85",
   lighter: "text-amber-400 border-orange-500/45 hover:border-orange-300/85",
   bell: "text-yellow-300 border-yellow-500/40 hover:border-yellow-300/80",
-  sunglasses: "text-slate-200 border-slate-400/40 hover:border-slate-200/80",
   compass: "text-rose-300 border-rose-500/40 hover:border-rose-300/80",
   mirror: "text-teal-300 border-teal-500/45 hover:border-teal-300/85",
 };

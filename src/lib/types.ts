@@ -16,7 +16,6 @@ export type ItemId =
   | "handcuffs"
   | "lighter"
   | "bell"
-  | "sunglasses"
   | "compass"
   | "mirror";
 
@@ -79,6 +78,21 @@ export interface MatchRewardSummary {
   newExp: number;
   nextLevelExp: number;
   newGold: number;
+}
+
+export interface MatchHistoryEntry {
+  id: string;
+  roomCode: string;
+  mode: OnlineRoomMode;
+  result: "win" | "loss";
+  playersCount: number;
+  roundReached: number;
+  damageDealt: number;
+  liveHitsDealt: number;
+  expGained: number;
+  goldGained: number;
+  leveledUp: boolean;
+  playedAt: number;
 }
 
 export interface PlayerStats {
@@ -172,7 +186,6 @@ export interface RoomSoundEvent {
     | "handcuffs"
     | "lighter"
     | "bell"
-    | "sunglasses"
     | "compass"
     | "mirror"
     | "armor_block"
@@ -205,7 +218,6 @@ export interface OnlineRoomSnapshot {
   knifeBonus?: boolean;
   turnDirection?: 1 | -1;
   pendingCompassFlip?: boolean;
-  shellsMystery?: boolean;
   rotationDeg: number;
   isSpinning: boolean;
   winnerId: number | null;
