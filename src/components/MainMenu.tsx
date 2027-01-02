@@ -284,8 +284,9 @@ export function MainMenu({
   };
 
   if (screen === "home") {
+    const activeChar = CHARACTER_DEFS[selectedCharacter];
     return (
-      <div className="brass-card flex w-full max-w-lg flex-col items-center rounded-3xl px-6 py-10 text-center sm:px-10 sm:py-12">
+      <div className="brass-card flex w-full max-w-xl flex-col items-center rounded-3xl px-5 py-8 text-center sm:px-9 sm:py-10">
         <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-400/50 bg-gradient-to-br from-amber-500/20 to-black/60 text-amber-300 shadow-[0_0_32px_rgba(212,162,76,0.22)]">
           <Crosshair className="h-8 w-8" />
         </div>
@@ -315,13 +316,33 @@ export function MainMenu({
             sound.start();
             changeScreen("modes");
           }}
-          className="mt-8 flex w-full max-w-xs items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 px-8 py-4 font-display text-base font-bold tracking-[0.16em] text-stone-950 shadow-[0_12px_32px_rgba(212,162,76,0.35)] transition hover:brightness-110 active:scale-[0.98]"
+          className="mt-7 flex w-full max-w-xs items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 px-8 py-4 font-display text-base font-bold tracking-[0.16em] text-stone-950 shadow-[0_12px_32px_rgba(212,162,76,0.35)] transition hover:brightness-110 active:scale-[0.98]"
         >
           <Play className="h-5 w-5 fill-current" />
           PLAY A GAME
         </button>
 
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+        {/* Character selection right below PLAY A GAME */}
+        <div className="mt-5 w-full rounded-2xl border border-stone-800/85 bg-black/35 p-3 text-left">
+          <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
+            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-amber-300/85">
+              Pilih Karakter
+            </span>
+            <span className="font-mono text-[10px] text-stone-400">
+              {activeChar.name} · {activeChar.shortLabel}
+            </span>
+          </div>
+          <CharacterPicker
+            value={selectedCharacter}
+            onChange={persistCharacter}
+            compact
+          />
+          <p className="mt-2 px-0.5 text-[11px] leading-snug text-stone-400">
+            {activeChar.description}
+          </p>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
             data-sfx="custom"
