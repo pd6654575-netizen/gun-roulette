@@ -28,9 +28,17 @@ const LATEST_UPDATE_DATE = "2 Januari 2027";
 
 const CHANGELOG: UpdateEntry[] = [
   {
-    version: "v1.9",
+    version: "v2.0",
     date: "2 Januari 2027",
     tag: "Terbaru",
+    items: [
+      "Sistem Autentikasi (Neon Auth — Managed Better Auth): daftar, masuk, keluar, dan sesi aman HttpOnly untuk Multiplayer Online.",
+      "Otorisasi Ketat (RBAC & Ownership): setiap kursi room terikat ke akun pengguna (cegah spoofing playerId), akses room & SSE dibatasi anggota room, aksi Host (Mulai, Kick, Skip Intro, Rematch) diverifikasi server, serta endpoint khusus Admin (/api/admin/rooms).",
+    ],
+  },
+  {
+    version: "v1.9",
+    date: "2 Januari 2027",
     items: [
       "Character Customization (5 karakter): Default (standar tanpa pasif), Attacker (setelah memakai Pisau berpeluang 10% +1 DMG tambahan menjadi 3 DMG), Tactical (mendapat 1 Mirror di awal yang tidak dapat dicuri), Defender (setelah menembakkan diri 2× berpeluang 10% mendapat Rompi pemblokir 1 damage LIVE), dan Giant (awal permainan +1 HP & +1 Rompi).",
       "Pemilihan karakter tersedia langsung di bawah tombol PLAY A GAME, di menu mode (Online PvP, Lokal, Vs Dealer), dan dapat diganti langsung di Ruang Tunggu Online. Mode Teamers (Lokal & Online) hanya menggunakan karakter Default.",

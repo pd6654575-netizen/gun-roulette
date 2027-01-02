@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth/server";
 import { sanitizeCharacter } from "@/lib/engine";
 import { createRoom, listPublicRooms } from "@/lib/roomStore";
 import type { Difficulty, OnlineRoomMode } from "@/lib/types";
@@ -16,6 +17,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const authCheck = await requireAuth();
+  if (authCheck.response) return authCheck.response;
+
   try {
     const body = (await req.json()) as {
       hostName?: string;
@@ -35,13 +39,14 @@ export async function POST(req: NextRequest) {
         ? body.difficulty
         : "sharp";
     const result = await createRoom({
-      hostName: body.hostName ?? "Host",
+      hostName: body.hostName?.trim() || authCheck.user.name,
       maxPlayers: Number(body.maxPlayers ?? 4),
       maxHp: Number(body.maxHp ?? 4),
       isPublic: body.isPublic !== false,
       roomMode,
       difficulty,
       character: sanitizeCharacter(body.character),
+      ownerUserId: authCheck.user.id,
     });
     return NextResponse.json(result, { status: 201 });
   } catch (err) {

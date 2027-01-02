@@ -1,5 +1,11 @@
 import { NextRequest } from "next/server";
-import { getRoomMeta, getRoomState, subscribeRoom } from "@/lib/roomStore";
+import { requireAuth } from "@/lib/auth/server";
+import {
+  getRoomMeta,
+  getRoomState,
+  resolveSeatByUserId,
+  subscribeRoom,
+} from "@/lib/roomStore";
 
 export const dynamic = "force-dynamic";
 
@@ -7,13 +13,19 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ code: string }> }
 ) {
-  const { code } = await context.params;
-  const playerIdParam = req.nextUrl.searchParams.get("playerId");
-  const token = req.nextUrl.searchParams.get("token");
-  const playerId = playerIdParam !== null ? Number(playerIdParam) : null;
-  const validId = Number.isFinite(playerId) ? playerId : null;
+  const authCheck = await requireAuth();
+  if (authCheck.response) return authCheck.response;
 
-  const initial = await getRoomState(code, validId, token);
+  const { code } = await context.params;
+  const seat = await resolveSeatByUserId(code, authCheck.user.id);
+  if ("error" in seat) {
+    return new Response(JSON.stringify({ error: seat.error }), {
+      status: seat.status,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const initial = await getRoomState(code, seat.playerId, seat.token);
   if ("error" in initial) {
     return new Response(JSON.stringify({ error: initial.error }), {
       status: initial.status,
@@ -56,7 +68,7 @@ export async function GET(
             closeStream();
             return;
           }
-          const latest = await getRoomState(code, validId, token);
+          const latest = await getRoomState(code, seat.playerId, seat.token);
           if ("error" in latest) {
             controller.enqueue(
               encoder.encode(
@@ -75,7 +87,6 @@ export async function GET(
         }
       };
 
-      // Initial snapshot
       void (async () => {
         try {
           const meta = await getRoomMeta(code);
@@ -88,16 +99,13 @@ export async function GET(
         }
       })();
 
-      // Instant push for same-instance updates
       const unsubscribe = subscribeRoom(code, () => {
         void pushFullSnapshot();
       });
 
-      // Lightweight cross-instance DB version check (also flushes timed pending transitions)
       const dbTick = setInterval(() => {
         if (closed) return;
         if (Date.now() - startedAt > 50_000) {
-          // Graceful close so Vercel serverless never hard-kills mid-write; EventSource reconnects
           closeStream();
           return;
         }

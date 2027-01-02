@@ -13,6 +13,7 @@ import {
   Home,
   Link2,
   Lock,
+  LogIn,
   LogOut,
   MessageSquare,
   Radio,
@@ -75,6 +76,8 @@ import type {
   ShotVisual,
   WalkieIntel,
 } from "@/lib/types";
+import { authClient } from "@/lib/auth/client";
+import { AuthModal, type ClientAuthUser } from "./AuthModal";
 import { CharacterBadge, CharacterPicker } from "./CharacterPicker";
 import { HandcuffModal } from "./HandcuffModal";
 import { ITEM_ICON, ItemRack } from "./ItemRack";
@@ -318,6 +321,10 @@ export function GunRouletteGame() {
   const [onlineSession, setOnlineSession] = useState<OnlineSession | null>(null);
   const [onlineRoom, setOnlineRoom] = useState<OnlineRoomSnapshot | null>(null);
   const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [authUser, setAuthUser] = useState<ClientAuthUser | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
+  const [authHint, setAuthHint] = useState<string | undefined>(undefined);
   const [sseConnected, setSseConnected] = useState<boolean>(false);
   const [actionBusy, setActionBusy] = useState<boolean>(false);
   const [dismissedPeekNonce, setDismissedPeekNonce] = useState<number>(0);
@@ -375,16 +382,26 @@ export function GunRouletteGame() {
     }
 
     const saved = loadSession();
-    if (!saved) return;
-
     void (async () => {
       try {
-        const qs = new URLSearchParams({
-          playerId: String(saved.playerId),
-          token: saved.token,
-        });
+        const meRes = await fetch("/api/auth/me", { cache: "no-store" });
+        if (meRes.ok) {
+          const meData = (await meRes.json()) as { user: ClientAuthUser };
+          setAuthUser(meData.user);
+        } else {
+          setAuthUser(null);
+        }
+      } catch {
+        setAuthUser(null);
+      } finally {
+        setAuthLoading(false);
+      }
+
+      if (!saved) return;
+
+      try {
         const res = await fetch(
-          `/api/rooms/${encodeURIComponent(saved.code)}?${qs.toString()}`,
+          `/api/rooms/${encodeURIComponent(saved.code)}`,
           { cache: "no-store" }
         );
         if (!res.ok) {
@@ -559,15 +576,24 @@ export function GunRouletteGame() {
       fallbackTimer = window.setInterval(async () => {
         if (!active) return;
         try {
-          const qs = new URLSearchParams({
-            playerId: String(onlineSession.playerId),
-            token: onlineSession.token,
-          });
           const res = await fetch(
-            `/api/rooms/${encodeURIComponent(onlineSession.code)}?${qs.toString()}`,
+            `/api/rooms/${encodeURIComponent(onlineSession.code)}`,
             { cache: "no-store" }
           );
-          if (res.status === 404) {
+          if (res.status === 401) {
+            es.close();
+            stopPolling();
+            setSseConnected(false);
+            setAuthUser(null);
+            saveSession(null);
+            setOnlineSession(null);
+            setOnlineRoom(null);
+            setOnlineError("Sesi login berakhir. Silakan masuk kembali.");
+            setAuthModalOpen(true);
+            setInMenu(true);
+            return;
+          }
+          if (res.status === 404 || res.status === 403) {
             es.close();
             stopPolling();
             setSseConnected(false);
@@ -596,12 +622,8 @@ export function GunRouletteGame() {
       }
     };
 
-    const qs = new URLSearchParams({
-      playerId: String(onlineSession.playerId),
-      token: onlineSession.token,
-    });
     const es = new EventSource(
-      `/api/rooms/${encodeURIComponent(onlineSession.code)}/stream?${qs.toString()}`
+      `/api/rooms/${encodeURIComponent(onlineSession.code)}/stream`
     );
 
     es.onopen = () => {
@@ -2554,6 +2576,50 @@ export function GunRouletteGame() {
           >
             <HelpCircle className="h-4 w-4" />
           </button>
+          {!authLoading &&
+            (authUser ? (
+              <div className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-500/35 bg-black/45 px-2.5 text-xs text-stone-200">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-500/20 font-mono text-[10px] font-bold text-amber-200 uppercase">
+                  {authUser.name.slice(0, 1)}
+                </span>
+                <span className="hidden max-w-[90px] truncate font-medium sm:inline">
+                  {authUser.name}
+                </span>
+                {authUser.role === "admin" && (
+                  <span className="hidden rounded bg-fuchsia-500/20 px-1 py-0.5 font-mono text-[8px] font-bold text-fuchsia-200 uppercase md:inline">
+                    Admin
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    void (async () => {
+                      await leaveOnlineAndReturnMenu();
+                      await authClient.signOut();
+                      setAuthUser(null);
+                    })();
+                  }}
+                  title="Keluar akun"
+                  aria-label="Keluar akun"
+                  className="ml-0.5 rounded p-0.5 text-stone-400 transition hover:bg-red-950/60 hover:text-red-300"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthHint(undefined);
+                  setAuthModalOpen(true);
+                }}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/12 px-3 text-xs font-semibold text-amber-200 transition hover:border-amber-300 hover:bg-amber-500/20"
+                title="Masuk atau daftar akun"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>Masuk</span>
+              </button>
+            ))}
           <button
             type="button"
             data-sfx="custom"
@@ -2596,6 +2662,12 @@ export function GunRouletteGame() {
             )}
             <MainMenu
               initialRoomCode={inviteCode}
+              authUser={authUser}
+              authLoading={authLoading}
+              onOpenAuth={(hint) => {
+                setAuthHint(hint);
+                setAuthModalOpen(true);
+              }}
               onStartLocal={startLocalMatch}
               onStartDealer={startDealerMatch}
               onStartTeamers={startTeamersMatch}
@@ -3869,6 +3941,16 @@ export function GunRouletteGame() {
       )}
 
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+
+      <AuthModal
+        open={authModalOpen}
+        hint={authHint}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthenticated={(user) => {
+          setAuthUser(user);
+          setOnlineError(null);
+        }}
+      />
 
       {!inMenu && (
         <footer className="hidden pb-3 text-center font-mono text-[10px] tracking-widest text-stone-600 uppercase md:block">

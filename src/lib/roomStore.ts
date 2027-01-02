@@ -86,6 +86,7 @@ interface InternalRoom {
   dealerKnownShell?: Shell | null;
   isPublic: boolean;
   hostPlayerId: number;
+  hostUserId?: string;
   nextPlayerId: number;
   maxPlayers: number;
   maxHp: number;
@@ -93,6 +94,7 @@ interface InternalRoom {
   round: number;
   players: PlayerState[];
   tokens: Record<number, string>;
+  playerUserIds?: Record<number, string>;
   activePlayer: number;
   chambers: ChamberState[];
   totalShells: number;
@@ -1463,6 +1465,113 @@ export async function listPublicRooms(): Promise<PublicRoomListing[]> {
   }));
 }
 
+export async function listAllRoomsForAdmin() {
+  await cleanupExpired();
+  if (!hasDatabaseUrl()) {
+    return Array.from(getMemStore().values())
+      .map((r) => ({
+        code: r.code,
+        status: r.status,
+        isPublic: r.isPublic,
+        roomMode: r.roomMode ?? "pvp",
+        hostName: hostDisplayName(r),
+        playerCount: getHumanPlayers(r).length,
+        maxPlayers: r.maxPlayers,
+        maxHp: r.maxHp,
+        round: r.round,
+        updatedAt: r.updatedAt,
+      }))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+  await ensureRoomsSchema();
+  const res = await getDbPool().query<{
+    code: string;
+    status: string;
+    is_public: boolean;
+    host_name: string;
+    player_count: number;
+    max_players: number;
+    max_hp: number;
+    room_mode: string | null;
+    round_num: string | null;
+    updated_at: string;
+  }>(
+    `SELECT code,
+            status,
+            is_public,
+            host_name,
+            player_count,
+            max_players,
+            max_hp,
+            state->>'roomMode' AS room_mode,
+            state->>'round' AS round_num,
+            updated_at
+       FROM game_rooms
+      ORDER BY updated_at DESC
+      LIMIT 100`
+  );
+  return res.rows.map((r) => ({
+    code: r.code,
+    status: r.status,
+    isPublic: Boolean(r.is_public),
+    roomMode: r.room_mode === "teamers" ? "teamers" : "pvp",
+    hostName: r.host_name,
+    playerCount: Number(r.player_count),
+    maxPlayers: Number(r.max_players),
+    maxHp: Number(r.max_hp),
+    round: Number(r.round_num ?? 1),
+    updatedAt: Number(r.updated_at),
+  }));
+}
+
+export async function forceDeleteRoom(
+  codeRaw: string
+): Promise<LeaveRoomResult> {
+  return withRoomTransaction<LeaveRoomResult>(codeRaw, (room) => {
+    if (!room) {
+      return { result: { error: "Room tidak ditemukan.", status: 404 as const } };
+    }
+    return { delete: true, result: { ok: true } };
+  });
+}
+
+export type SeatAuthResult =
+  | RoomError
+  | { playerId: number; token: string };
+
+/** Resolve a player's seat strictly from the verified Neon Auth session userId (prevents playerId spoofing). */
+export async function resolveSeatByUserId(
+  codeRaw: string,
+  userId: string
+): Promise<SeatAuthResult> {
+  return withRoomTransaction<SeatAuthResult>(codeRaw, (room) => {
+    if (!room) {
+      return { result: { error: "Room tidak ditemukan.", status: 404 as const } };
+    }
+    const entries = Object.entries(room.playerUserIds ?? {});
+    const match = entries.find(([, uid]) => uid === userId);
+    if (!match) {
+      return {
+        result: {
+          error: "Akses ditolak: kamu bukan anggota room ini.",
+          status: 403 as const,
+        },
+      };
+    }
+    const playerId = Number(match[0]);
+    const token = room.tokens[playerId];
+    if (!token || !room.players.some((p) => p.id === playerId && !p.isDealer)) {
+      return {
+        result: {
+          error: "Akses ditolak: kursi pemain tidak aktif.",
+          status: 403 as const,
+        },
+      };
+    }
+    return { result: { playerId, token } };
+  });
+}
+
 export async function createRoom(params: {
   hostName: string;
   maxPlayers: number;
@@ -1471,6 +1580,7 @@ export async function createRoom(params: {
   roomMode?: OnlineRoomMode;
   difficulty?: Difficulty;
   character?: CharacterId;
+  ownerUserId?: string;
 }) {
   await cleanupExpired();
   const cleanName = params.hostName.trim().slice(0, 18) || "Host";
@@ -1499,6 +1609,7 @@ export async function createRoom(params: {
     dealerKnownShell: null,
     isPublic,
     hostPlayerId: 0,
+    hostUserId: params.ownerUserId,
     nextPlayerId: 1,
     maxPlayers,
     maxHp,
@@ -1506,6 +1617,7 @@ export async function createRoom(params: {
     round: 1,
     players: [createInitialPlayer(0, cleanName, maxHp, true, false, hostCharacter)],
     tokens: { 0: token },
+    playerUserIds: params.ownerUserId ? { 0: params.ownerUserId } : {},
     activePlayer: 0,
     chambers: makeUnorderedPreviewChambers(1, 2),
     totalShells: 3,
@@ -1592,13 +1704,39 @@ export type LeaveRoomResult = RoomError | { ok: true };
 export async function joinRoom(
   codeRaw: string,
   playerName: string,
-  characterRaw?: unknown
+  characterRaw?: unknown,
+  userId?: string
 ): Promise<JoinRoomResult> {
   await cleanupExpired();
   return withRoomTransaction<JoinRoomResult>(codeRaw, (room) => {
     if (!room) {
       return { result: { error: "Room tidak ditemukan.", status: 404 as const } };
     }
+
+    // Reconnect same authenticated user to their existing seat (prevents duplicate seats)
+    if (userId && room.playerUserIds) {
+      const existingEntry = Object.entries(room.playerUserIds).find(
+        ([, uid]) => uid === userId
+      );
+      if (existingEntry) {
+        const existingId = Number(existingEntry[0]);
+        const existingToken = room.tokens[existingId];
+        if (
+          existingToken &&
+          room.players.some((p) => p.id === existingId && !p.isDealer)
+        ) {
+          return {
+            result: {
+              roomCode: room.code,
+              playerId: existingId,
+              token: existingToken,
+              state: serializeRoom(room, existingId),
+            },
+          };
+        }
+      }
+    }
+
     if (room.status !== "waiting") {
       return {
         result: { error: "Pertandingan sudah dimulai.", status: 409 as const },
@@ -1625,6 +1763,10 @@ export async function joinRoom(
       )
     );
     room.tokens[playerId] = token;
+    if (userId) {
+      if (!room.playerUserIds) room.playerUserIds = {};
+      room.playerUserIds[playerId] = userId;
+    }
     room.updatedAt = Date.now();
     pushLog(room, cleanName, "Bergabung ke room.", "system");
 
@@ -1706,6 +1848,7 @@ export async function leaveRoom(
     const nextClockwiseId = getNextAlivePlayerId(room.players, playerId);
     const [removed] = room.players.splice(idx, 1);
     delete room.tokens[playerId];
+    if (room.playerUserIds) delete room.playerUserIds[playerId];
     delete room.privatePeeks[playerId];
     delete room.privateWalkie[playerId];
     if (room.emotes) delete room.emotes[playerId];
@@ -1717,6 +1860,7 @@ export async function leaveRoom(
 
     if (room.hostPlayerId === playerId) {
       room.hostPlayerId = humans[0].id;
+      room.hostUserId = room.playerUserIds?.[humans[0].id];
       humans[0].ready = true;
     }
 
@@ -1881,6 +2025,7 @@ export async function kickPlayerFromRoom(
     }
     const [removed] = room.players.splice(idx, 1);
     delete room.tokens[targetPlayerId];
+    if (room.playerUserIds) delete room.playerUserIds[targetPlayerId];
     if (room.emotes) delete room.emotes[targetPlayerId];
     pushLog(room, removed.name, "Dikeluarkan oleh host.", "warn");
     room.updatedAt = Date.now();

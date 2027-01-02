@@ -1,18 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { startRoomMatch } from "@/lib/roomStore";
+import { requireAuth } from "@/lib/auth/server";
+import { resolveSeatByUserId, startRoomMatch } from "@/lib/roomStore";
 
 export async function POST(
-  req: NextRequest,
+  _req: NextRequest,
   context: { params: Promise<{ code: string }> }
 ) {
+  const authCheck = await requireAuth();
+  if (authCheck.response) return authCheck.response;
+
   try {
     const { code } = await context.params;
-    const body = (await req.json()) as { playerId: number; token: string };
-    const result = await startRoomMatch(
-      code,
-      Number(body.playerId),
-      String(body.token ?? "")
-    );
+    const seat = await resolveSeatByUserId(code, authCheck.user.id);
+    if ("error" in seat) {
+      return NextResponse.json({ error: seat.error }, { status: seat.status });
+    }
+    const result = await startRoomMatch(code, seat.playerId, seat.token);
     if ("error" in result) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }

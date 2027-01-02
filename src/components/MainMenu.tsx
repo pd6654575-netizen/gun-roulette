@@ -32,9 +32,13 @@ import type {
   PublicRoomListing,
 } from "@/lib/types";
 import { CharacterPicker } from "./CharacterPicker";
+import type { ClientAuthUser } from "./AuthModal";
 
 export interface MainMenuProps {
   initialRoomCode?: string;
+  authUser?: ClientAuthUser | null;
+  authLoading?: boolean;
+  onOpenAuth?: (hint?: string) => void;
   onStartLocal: (config: {
     maxHp: number;
     playerCount: number;
@@ -84,6 +88,9 @@ const DEALER_LEVELS: Record<Difficulty, { label: string; desc: string }> = {
 
 export function MainMenu({
   initialRoomCode = "",
+  authUser = null,
+  authLoading = false,
+  onOpenAuth,
   onStartLocal,
   onStartDealer,
   onStartTeamers,
@@ -186,6 +193,12 @@ export function MainMenu({
     }
   };
 
+  useEffect(() => {
+    if (authUser?.name && !onlineName.trim()) {
+      setOnlineName(authUser.name.slice(0, 18));
+    }
+  }, [authUser, onlineName]);
+
   const fetchPublicRooms = useCallback(async (quiet = false) => {
     if (!quiet) setLoadingRooms(true);
     try {
@@ -208,7 +221,11 @@ export function MainMenu({
   }, [fetchPublicRooms, mode, onlineTab, screen]);
 
   const handleJoinByCode = async (code: string) => {
-    const nick = onlineName.trim() || "Pemain";
+    if (!authUser) {
+      onOpenAuth?.("Masuk dulu untuk bergabung ke room Online.");
+      return;
+    }
+    const nick = onlineName.trim() || authUser.name || "Pemain";
     setOnlineError(null);
     setOnlineBusy(true);
     sound.start();
@@ -269,6 +286,11 @@ export function MainMenu({
 
     if (onlineTab === "join") {
       await handleJoinByCode(joinCode);
+      return;
+    }
+
+    if (!authUser) {
+      onOpenAuth?.("Masuk dulu untuk membuat room Multiplayer Online.");
       return;
     }
 
@@ -561,6 +583,27 @@ export function MainMenu({
 
         {mode === "online" && (
           <>
+            {!authLoading && !authUser && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/45 bg-amber-500/10 px-3.5 py-2.5 text-left">
+                <div className="flex items-center gap-2 text-xs text-amber-100">
+                  <Lock className="h-4 w-4 shrink-0 text-amber-300" />
+                  <span>
+                    Masuk dulu untuk membuat atau bergabung ke room{" "}
+                    <strong>Multiplayer Online</strong>.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenAuth?.("Masuk atau daftar untuk bermain Multiplayer Online.")
+                  }
+                  className="shrink-0 rounded-lg bg-amber-400 px-3 py-1.5 text-[11px] font-bold text-stone-950 transition hover:bg-amber-300"
+                >
+                  Masuk / Daftar
+                </button>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-2 rounded-xl bg-black/40 p-1">
               <button
                 type="button"

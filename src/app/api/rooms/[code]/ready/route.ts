@@ -1,21 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
-import { togglePlayerReady } from "@/lib/roomStore";
+import { requireAuth } from "@/lib/auth/server";
+import { resolveSeatByUserId, togglePlayerReady } from "@/lib/roomStore";
 
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ code: string }> }
 ) {
+  const authCheck = await requireAuth();
+  if (authCheck.response) return authCheck.response;
+
   try {
     const { code } = await context.params;
-    const body = (await req.json()) as {
-      playerId: number;
-      token: string;
-      ready?: boolean;
-    };
+    const seat = await resolveSeatByUserId(code, authCheck.user.id);
+    if ("error" in seat) {
+      return NextResponse.json({ error: seat.error }, { status: seat.status });
+    }
+    const body = (await req.json()) as { ready?: boolean };
     const result = await togglePlayerReady(
       code,
-      Number(body.playerId),
-      String(body.token ?? ""),
+      seat.playerId,
+      seat.token,
       body.ready
     );
     if ("error" in result) {

@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth/server";
 import { joinRoom } from "@/lib/roomStore";
 
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ code: string }> }
 ) {
+  const authCheck = await requireAuth();
+  if (authCheck.response) return authCheck.response;
+
   try {
     const { code } = await context.params;
     const body = (await req.json()) as {
@@ -13,8 +17,9 @@ export async function POST(
     };
     const result = await joinRoom(
       code,
-      body.playerName ?? "Pemain",
-      body.character
+      body.playerName?.trim() || authCheck.user.name,
+      body.character,
+      authCheck.user.id
     );
     if ("error" in result) {
       return NextResponse.json({ error: result.error }, { status: result.status });
